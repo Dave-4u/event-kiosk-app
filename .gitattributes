@@ -1,0 +1,4 @@
+# Windows batch files must use Windows line endings, or cmd.exe can misread them
+*.bat text eol=crlf
+# Gradle wrapper for Windows too
+*.cmd text eol=crlf

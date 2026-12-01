@@ -19,7 +19,7 @@ while the app was talking to a real server and database.
 | `android/` | The phone app (Kotlin + Jetpack Compose). Cream, orange and charcoal, Inter font, 360×800 layout, same as the Figma design. |
 | `backend/` | The server (Node.js + Express + Socket.IO). It keeps the orders and sends live updates. |
 | `database/` | `schema.sql` creates the tables. `seed.sql` adds demo data (Johnson Wedding at Eko Hotel, Jollof, Chapman, Small Chops…). |
-| `scripts/` | `e2e-android.sh` runs the full app-plus-server tests. |
+| `scripts/` | `e2e-android.sh` runs the full app-plus-server tests. `start-tunnel.bat` and `start-named-tunnel.bat` put your server online with Cloudflare (Windows). |
 | `docker-compose.yml` | Optional: starts MySQL and the server with one command. (Not tested, see below.) |
 | `SECURITY.md` | How the app protects logins and data, in plain words. |
 | `ERRORS_AND_FIXES.md` | Every problem we hit while building this, and how it was fixed. |
@@ -73,8 +73,11 @@ The app needs to know where the server is. Tap **Server settings** at the bottom
   (Windows: `ipconfig`, Mac/Linux: `ip addr` or System Settings → Wi-Fi). It looks like `192.168.1.23`.
   Then enter `http://192.168.1.23:4000`.
   If it won't connect, your computer's firewall is probably blocking port 4000. Allow it.
+- **A phone somewhere else (your client):** use your Cloudflare tunnel link, like `https://some-random-words.trycloudflare.com`.
+  See [Letting your client use it from anywhere](#letting-your-client-use-it-from-anywhere-cloudflare-tunnel).
 
-The app remembers the address, so you only do this once per phone.
+The app remembers the address, so you only do this once per phone (unless your quick-tunnel link changes).
+If you built the APK with your own `kioskServerUrl`, the dialog also shows **Use the built-in address** to go back to it.
 
 ## Going live with real data
 
@@ -98,7 +101,8 @@ These steps work on Windows (use **Command Prompt** or **PowerShell**). Mac and 
    npm install
    npm run db:setup:clean
    ```
-   You'll see `Clean database "event_kiosk" is ready. Admin account: you@example.com`.
+   You'll see `Clean database "event_kiosk" is ready. Main admin (owner) account: you@example.com`.
+   (Already set up with version 1.0? Don't run this. Use `npm run db:migrate` instead, see [Updating your PC](#updating-your-pc-from-version-10).)
 5. **Start the server:** `npm start`. Sign in to the app with your admin email and password, then add your event,
    guests, menu and staff from the admin screens. Each guest gets their own random invite code.
 6. If you put `ADMIN_PASSWORD` in `.env`, **delete that line now**. The account is already made.
@@ -110,6 +114,150 @@ These steps work on Windows (use **Command Prompt** or **PowerShell**). Mac and 
   To really delete everything and start over, run `npm run db:setup:clean -- --force`. It prints a warning
   and gives you 5 seconds to press **Ctrl+C** to cancel.
 - `npm run db:setup` (no `:clean`) still loads the demo data. **Don't run it on your real database.** It wipes the tables.
+
+## Staff and admin sign-up (you approve them)
+
+New people don't need you to type their details any more. They make their own account, and you say yes or no.
+
+1. On the first screen they tap **Working at this event?** and then **New to the team? Create an account**.
+2. They choose **Staff** or **Admin**, then type their name, email and a password (at least 10 characters, with letters and numbers).
+3. They see **"Request sent"**. Their account is **waiting** and can't sign in yet. If they try, the app tells them kindly
+   that they're waiting for approval.
+4. You (the **main admin**) get a live message right away. A card on your Dashboard says who is waiting.
+   Tap it (or the face icon → **Staff**) to see **Waiting for approval**, then tap **Approve** or **Reject**.
+5. Once you approve someone, they can sign in straight away. If you reject them, they get a clear "not approved" message.
+
+**Who is the main admin?** It's the admin made by `npm run db:setup:clean` (on your PC, that's you). When you run `npm run db:migrate`
+on an older database, the **first admin ever created** becomes the main admin. Only the main admin can:
+- see, approve or reject sign-up requests, and
+- add another **admin** from the "Add staff" box. (Other admins can still add **staff**.)
+
+Why only one person? Admins can see every guest, invite code and order. If any admin could approve other admins,
+one wrong "yes" could let a stranger hand out admin access to more strangers. With one owner, every new account
+goes through you. (We can change this later if your client's team grows, for example "admins can approve staff only".)
+
+## Updating your PC from version 1.0
+
+You already have the app running with your own admin account. Your data stays. Do this once:
+
+```
+cd C:\Users\USER\StudioProjects\event-kiosk-app
+git pull
+cd backend
+npm install
+npm run db:migrate
+```
+
+`db:migrate` adds two new columns to the staff table. Everyone who already exists stays approved, and your admin becomes the
+main admin. You'll see `Migration: made you@example.com the main admin (owner)`. Running it again is harmless:
+it just says `Database is already up to date`. Then:
+
+1. Open `backend\.env` in Notepad and make sure it has `TRUST_PROXY=loopback` (change it if it says `TRUST_PROXY=0`).
+   You can also add `RATE_LIMIT_SIGNUP_MAX=5`. Look at `.env.example` to see all the settings.
+2. Stop the server (Ctrl+C) and start it again with `npm start`.
+3. In Android Studio, press **Sync** if it asks, then the green ▶ to put the new app on your phone. Sign out and back in once,
+   so the app knows you're the main admin.
+
+## Letting your client use it from anywhere (Cloudflare tunnel)
+
+On Wi-Fi, phones talk to your PC directly. Your client is somewhere else, so your server needs an internet address.
+A **Cloudflare tunnel** gives it one for free. Nothing on your router needs changing, and you don't need to open port 4000.
+Socket.IO (the live updates) works through it too. We tested that, see [Tests](#tests-what-was-actually-run).
+
+**While people are using the app, your PC, the server window and the tunnel window must all stay on.**
+If the PC sleeps or loses internet, the app stops working for everyone outside your Wi-Fi.
+(Windows: Settings → System → Power → set "Sleep" to Never while plugged in.)
+
+### Option 1: quick tunnel (free, no account, the link changes every time)
+
+1. **Install cloudflared once.** Open Command Prompt or PowerShell and run:
+   ```
+   winget install --id Cloudflare.cloudflared
+   ```
+   Close that window and open a new one, so Windows finds the new program. Check it with `cloudflared --version`.
+2. **Start the server** as usual (`cd backend` then `npm start`).
+3. **Start the tunnel.** Double-click `scripts\start-tunnel.bat`, or run this in a second window:
+   ```
+   cloudflared tunnel --url http://127.0.0.1:4000
+   ```
+4. After a few seconds it prints a box with a link like `https://some-random-words.trycloudflare.com`. **Copy it.**
+5. **Wait about 30 seconds** (the new link takes a moment to work everywhere), then on each phone open the app and go to
+   **Server settings** → paste the link → **Save**. You can type it without `https://`, and the app adds it.
+6. Check it from any browser: open `https://your-link.trycloudflare.com/api/health`. It should say `{"ok":true,"db":"connected"}`.
+
+⚠️ **Every time you close and restart the tunnel, you get a new link.** You then have to send the new link to your client,
+and they type it in Server settings again. That's fine for testing. For a real event, use Option 2.
+
+### Option 2: a link that never changes (free tunnel, needs a Cloudflare account and a domain)
+
+You need a free Cloudflare account and a domain name added to it (a domain costs money, usually about $10 a year).
+Do this once:
+
+```
+cloudflared tunnel login
+cloudflared tunnel create event-kiosk
+cloudflared tunnel route dns event-kiosk kiosk.yourdomain.com
+```
+
+- `login` opens your browser. Pick your domain.
+- `create` prints an ID and makes a file called `<ID>.json` in `C:\Users\USER\.cloudflared\`.
+
+Then make a file `C:\Users\USER\.cloudflared\config.yml` in Notepad (put in your own ID and domain):
+
+```yaml
+tunnel: event-kiosk
+credentials-file: C:\Users\USER\.cloudflared\<ID>.json
+ingress:
+  - hostname: kiosk.yourdomain.com
+    service: http://127.0.0.1:4000
+  - service: http_status:404
+```
+
+After that, start it any time by double-clicking `scripts\start-named-tunnel.bat`. The link is always
+`https://kiosk.yourdomain.com`, so you can build it into the app (see the next section) and your client never has to type it.
+(Optional: `cloudflared service install` makes it start by itself when Windows starts.)
+
+### Safety settings for going online
+
+Put these in `backend\.env` once the server is on the internet:
+
+| Setting | Why |
+|---|---|
+| `NODE_ENV=production` | The server refuses to start with a weak `JWT_SECRET` and hides error details. |
+| `TRUST_PROXY=loopback` | The tunnel runs on your PC. This tells the server to read the visitor's real IP from it, so the brute-force limits apply to each person separately. It only believes this PC, so nobody can fake their IP. |
+| `HOST=127.0.0.1` | Optional. Then the server can only be reached through the tunnel, not straight over your Wi-Fi. Leave it as `0.0.0.0` if phones on your Wi-Fi should still connect directly. |
+
+Logins, invite codes and sign-ups all have their own limits, and passwords are only ever sent over the tunnel's https.
+
+## Making an APK for your client
+
+An APK is the install file for Android. You send it to your client (WhatsApp, Google Drive, email) and they tap it to install.
+
+**First, choose which server the app opens with.** Open `android\gradle.properties` and change the last line to your link, for example:
+
+```
+kioskServerUrl=https://kiosk.yourdomain.com
+```
+
+(With a quick tunnel the link changes each time, so you can leave this alone and your client types the link in **Server settings** instead.)
+Each new APK you send needs a bigger `versionCode` in `android\app\build.gradle.kts` (2, then 3, then 4...), or phones won't update.
+
+**Easy way (debug APK, fine for testing):** in Android Studio pick **Build → Build App Bundle(s) / APK(s) → Build APK(s)**.
+When it's done, click **locate**. The file is `android\app\build\outputs\apk\debug\app-debug.apk`.
+
+**Proper way (signed release APK, for real use):**
+1. **Build → Generate Signed App Bundle or APK…** → choose **APK** → Next.
+2. Under *Key store path* click **Create new…**. Save it somewhere safe **outside** the project folder, choose a password,
+   and fill in your name. **Back this file up and don't lose the password.** You need the same key for every future update.
+3. Next → choose **release** → **Create**.
+4. The file is `android\app\release\app-release.apk`. Send that one.
+
+**On your client's phone:** open the APK. Android asks to allow installs from that app (WhatsApp, Files, Chrome…).
+Tap **Settings → Allow**, go back, and tap **Install**. Google Play Protect may warn that it's from an unknown developer.
+That's normal for apps outside the Play Store. Tap **Install anyway**.
+
+If a phone already has the app built from another computer (or with a different key), Android says the app "conflicts" with it.
+Uninstall the old one first, then install the new APK.
 
 ## Troubleshooting the database
 
@@ -155,10 +303,10 @@ to create it. root has it, and so does the `kiosk` user made with the SQL above.
 | Guest: Zainab (Okafor 50th) | `7FRP-HXRQ` |
 | Staff: Kemi Okon | `staff@kiosk.test` / `Staff@Kiosk2026` |
 | Staff: Tunde | `tunde@kiosk.test` / `Staff@Kiosk2026` |
-| Admin | `admin@kiosk.test` / `Admin@Kiosk2026` |
+| Admin (main admin, approves sign-ups) | `admin@kiosk.test` / `Admin@Kiosk2026` |
 
 Codes don't care about capital letters. ⚠️ **These are demo passwords. Change them before a real event.**
-Admins can add new staff from the Staff screen (the face icon on the dashboard). New guests get a fresh random code.
+Admins can add new staff from the Staff screen (the face icon on the dashboard), or people can sign up and wait for the main admin to approve them. New guests get a fresh random code.
 
 ## How live updates work
 
@@ -170,22 +318,26 @@ The server checks the sign-in token before it lets anyone connect.
 - Each guest has their own private room. When staff take or resolve an order, the server sends `order:updated`
   only to that guest, so their status screen changes by itself.
 - When an admin switches a menu item off (say the water runs out), `menu:changed` greys it out on guests' menus.
+- When someone signs up, `account:new` goes **only to the main admin** (their own private "owner" room), so the request
+  appears on their phone right away. Other admins and staff never get it.
 
 If the connection drops (bad Wi-Fi), the app reconnects on its own and reloads, so nothing is missed.
 The little green dot that says "Live" tells you it's connected.
 
 ## Tests (what was actually run)
 
-All of these were run on a Linux build machine on 1 Dec 2026, against a real MariaDB database and a real running server:
+All of these were run on a Linux build machine on 1 Dec 2026, against a real database and a real running server:
 
 | What | Command | Result |
 |---|---|---|
-| Server API tests | `cd backend && npm test` | **51 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security) |
+| Server API tests | `cd backend && npm test` | **68 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security, 10 sign-up/approval, 4 sign-up limits & proxy, 3 migration) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
-| App unit + UI tests | `./gradlew testDebugUnitTest` | **15 passed, 0 failed** |
+| App unit + UI tests | `./gradlew testDebugUnitTest` | **19 passed, 0 failed** |
 | App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |
-| App + real server, end to end | `scripts/e2e-android.sh` | **3 passed, 0 failed** (guest, staff, admin journeys; 17 screenshots) |
-| Build the APK | `./gradlew assembleDebug` | ✅ about 11.4 MB |
+| App + real server, end to end | `scripts/e2e-android.sh` | **5 passed, 0 failed** (guest, staff, admin, sign-up, approval journeys; 23 screenshots) |
+| Build the APK | `./gradlew assembleDebug` | ✅ version 1.1.0, about 11.4 MB |
+| Through a real Cloudflare quick tunnel | `cloudflared tunnel --url http://127.0.0.1:4100` on the build machine | ✅ health check, wrong password → "Invalid login", owner login, live Socket.IO over **websocket** and **long-polling**, sign-up → live `account:new` → "waiting for approval" → approve → sign in. The server saw each visitor's real IP, and a faked `X-Forwarded-For` was ignored. |
+| `db:migrate` on a real 1.0 database | old `db:setup:clean`, then the new `npm run db:migrate` twice (MySQL 8.0.46) | ✅ columns added, admin became owner, second run "already up to date" |
 
 The end-to-end tests drive the real app screens (on the computer, with Robolectric) while they talk to the real server.
 They check things like this: a guest orders 2 Jollof + 1 Chapman, staff take it from "another phone",
@@ -197,6 +349,10 @@ and the guest's screen changes to "On its way to you" and then "Enjoy your meal!
 - `docker-compose.yml` was never run (no Docker on the build machine).
 - The backend tests and both setup commands were also run on real MySQL 8.0.46 (Linux). MySQL on Windows itself wasn't tested.
 - The APK is a debug build. It isn't signed for the Play Store.
+- The Windows tunnel scripts (`start-tunnel.bat`, `start-named-tunnel.bat`) were written for Windows but couldn't be run
+  on the Linux build machine. The `cloudflared` command inside them was tested on Linux.
+- The permanent named tunnel (Option 2) wasn't tested, because it needs your Cloudflare account and domain.
+- The new sign-up and approval screens were tested with Robolectric (see screenshots 18–23), not yet on a real phone.
 
 ## About the comments
 

@@ -30,9 +30,40 @@ test, and all of them pass (see "Test results" at the bottom).
 ## Brute-force protection
 
 - **Login:** 10 tries per 15 minutes per address (`RATE_LIMIT_LOGIN_MAX`), then "Too many sign-in attempts".
+- **Sign-up:** 5 requests per 15 minutes per address (`RATE_LIMIT_SIGNUP_MAX`).
 - **Invite codes:** 20 tries per 15 minutes (`RATE_LIMIT_CODE_MAX`).
 - **Invite codes are random**: 8 characters like `K7QM-4XPA` from 31 easy-to-read characters, chosen by a cryptographic
   random generator. That's about 850 billion possibilities, so guessing one isn't realistic, especially with the rate limit.
+
+## Sign-up and approval
+
+- **Anyone can ask, nobody gets in by asking.** A new staff/admin account is saved as `pending`. The server sets that itself,
+  and the request can't choose it. Sending extra fields like `status` or `is_owner` gets the whole request refused.
+  Pending and rejected accounts can't sign in, so they never get a token.
+- **Only the main admin (owner) decides.** Approve, reject and the requests list check the database each time
+  (`is_owner = 1`, approved admin), not just the token. Other admins and staff get **403**. The owner's own account can't be rejected.
+  Only the owner can create another **admin** from "Add staff" too, so approval can't be skipped that way.
+- **Status is only told to the right person.** "Waiting for approval" or "not approved" is shown **only after the correct
+  password**. A wrong password on a pending account still gets the same `Invalid login` as an unknown email.
+- **Sign-up doesn't reveal which emails exist.** An email that's already used gets exactly the same answer ("request sent"),
+  and nothing changes. The password is hashed first in both cases, so the timing matches too.
+- **Same strong password rule as setup:** 10+ characters with letters and numbers, checked on the phone and again on the server.
+  Stored with bcrypt cost 12+, and never sent back.
+- **Rate limited:** 5 sign-ups per 15 minutes per visitor (`RATE_LIMIT_SIGNUP_MAX`).
+- **Live requests stay private.** The `account:new` message goes only to the owner's private room, with name, email and role. Never a password.
+
+## Going online (Cloudflare tunnel)
+
+- The tunnel gives the app an **https** address, so passwords and tokens are encrypted between the phone and Cloudflare.
+  From Cloudflare to your PC they travel inside the tunnel's own encrypted connection.
+- **Real visitor IPs for rate limits:** `TRUST_PROXY=loopback` (the default) means the server reads `X-Forwarded-For` **only**
+  from a proxy on the same PC (cloudflared). Someone connecting straight to port 4000 can't fake their IP with that header.
+  Without this, every tunnel visitor would look like `127.0.0.1` and share one login limit, so one attacker could lock everyone out.
+  We tested both cases (see below). `TRUST_PROXY=true` is refused because it would trust anyone.
+- `HOST=127.0.0.1` closes the direct Wi-Fi door, so the server can only be reached through the tunnel.
+- Socket.IO checks the same token over the tunnel (websocket or long-polling).
+- Remember: while the tunnel runs, your server is on the internet. Keep `NODE_ENV=production`, a strong `JWT_SECRET`,
+  and the PC's Windows updates on.
 
 ## The database
 
@@ -74,13 +105,15 @@ test, and all of them pass (see "Test results" at the bottom).
    strong password you choose (see README → "Going live with real data").
 2. **Set a strong `JWT_SECRET`** (the README shows a one-line command) and `NODE_ENV=production`.
 3. **Use HTTPS.** Out of the box the app talks plain `http://` so it works easily on a local Wi-Fi. On an open or shared
-   network, traffic could be read. Put the server behind HTTPS (for example Nginx or Caddy with a certificate),
-   set `TRUST_PROXY=1`, and use the `https://` address in the app.
+   network, traffic could be read. The easiest fix is the Cloudflare tunnel (README → "Letting your client use it from anywhere"):
+   it gives you an `https://` address, with `TRUST_PROXY=loopback`. If you use Nginx or Caddy on another machine instead,
+   set `TRUST_PROXY=1`.
 4. Keep the server and database off the public internet unless you need them there. Keep `npm audit` clean.
 
 ## Test results (1 Dec 2026)
 
-`backend/test/security.test.js`: **14 of 14 passed**, as part of **51 of 51** backend tests.
+`backend/test/security.test.js`: **14 of 14 passed**, plus **17 new** sign-up, approval, rate-limit and migration tests, as part of **68 of 68** backend tests
+(run on MariaDB 11.8 and on MySQL 8.0.46).
 
 | Test | Result |
 |---|---|
@@ -98,5 +131,17 @@ test, and all of them pass (see "Test results" at the bottom).
 | Oversized body gets 413 with no stack trace | ✅ |
 | Server refuses to start in production with a weak secret | ✅ |
 | Live-update connection refuses missing/fake/expired tokens | ✅ (in `realtime.test.js`) |
+| Sign-up saves `pending`, bcrypt 12+, no password/hash in the reply | ✅ (in `signup.test.js`) |
+| Pending account refused with "waiting for approval"; wrong password on it still gets "Invalid login" | ✅ |
+| Already-used email gets the same reply and changes nothing | ✅ |
+| Weak password, bad email, unknown role, sneaky `status`/`is_owner` fields refused | ✅ |
+| Owner sees requests live, approves; approved person can sign in; rejected person gets "not approved" | ✅ |
+| Non-owner admin, staff and signed-out users get 403/401 on approve/reject/list; non-owner can't add an admin | ✅ |
+| Owner account can't be rejected; non-owner sockets never hear `account:new` | ✅ |
+| Sign-up rate limit (429), separate limits per real visitor behind the tunnel | ✅ (in `signup-limit.test.js`) |
+| Faked `X-Forwarded-For` from a direct (non-tunnel) connection is ignored | ✅ |
+| `db:migrate` on a 1.0 database: no data lost, old accounts approved, first admin made owner, safe to run twice | ✅ (in `migrate.test.js`) |
+| Through a real Cloudflare quick tunnel: health, login, sign-up, live `account:new`, approve, Socket.IO websocket + polling | ✅ (manual run, see README) |
+| Through the tunnel, the server sees the visitor's real IP, and a faked `X-Forwarded-For` is ignored | ✅ (manual run) |
 
 Found a problem? Please tell the maintainer privately instead of opening a public issue.

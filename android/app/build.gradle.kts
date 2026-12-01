@@ -13,11 +13,14 @@ android { // Android settings
         applicationId = "com.officialdev.eventkiosk" // the app's unique id on a phone
         minSdk = 26 // works on Android 8.0 and newer
         targetSdk = 35 // tested for Android 15 behaviour
-        versionCode = 1 // internal version number
-        versionName = "1.0.0" // version people see
-        // Default server address. 10.0.2.2 = "my computer" when running in the Android emulator.
-        // On a real phone you can change it from the app (tap "Server settings" on the first screen).
-        buildConfigField("String", "DEFAULT_SERVER_URL", "\"http://10.0.2.2:4000\"") // put that address into the code
+        versionCode = 2 // internal version number (must go up for every new APK you share)
+        versionName = "1.1.0" // version people see
+        // Default server address, set in android/gradle.properties as kioskServerUrl (e.g. your Cloudflare tunnel link).
+        // People can still change it in the app (tap "Server settings" on the first screen).
+        val serverUrl = (project.findProperty("kioskServerUrl") as String?)?.trim()?.trimEnd('/')?.ifEmpty { null } ?: "http://10.0.2.2:4000" // the property, or the emulator address
+        require(serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) { "kioskServerUrl must start with http:// or https:// (got $serverUrl)" } // catch typos at build time
+        require(!serverUrl.contains('"') && !serverUrl.contains('\\')) { "kioskServerUrl must not contain quotes or backslashes" } // keep the generated code valid
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"$serverUrl\"") // put that address into the code
     } // end of defaultConfig
 
     buildTypes { // debug and release builds
