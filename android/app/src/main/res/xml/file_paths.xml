@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Folders other apps may read when we share a file through FileProvider. Only the invite cards in cache. -->
+<paths>
+    <!-- cache/invites/invite-XXXX-XXXX.png, used by the share sheet. -->
+    <cache-path name="invites" path="invites/" />
+</paths>

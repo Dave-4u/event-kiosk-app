@@ -27,6 +27,23 @@ function createApp() { // makes a fresh app
   app.use('/api/staff', require('./routes/staff')); // staff routes
   app.use('/api/admin', require('./routes/admin')); // admin routes
 
+  const inviteRouter = require('./routes/invite'); // the public invite page (HTML, not JSON)
+  app.use('/invite', inviteRouter()); // GET /invite/K7QM-4XPA
+  app.use('/i', inviteRouter()); // short alias: GET /i/K7QM-4XPA (same page, its own rate-limit counter)
+
+  app.get('/.well-known/assetlinks.json', (req, res) => { // Android App Links proof, only when a signing cert is configured
+    if (!config.androidCertSha256) return res.status(404).json({ error: 'Nothing here.' }); // not set: same as any other missing address
+    const fingerprint = config.androidCertSha256.replace(/(.{2})/g, '$1:').replace(/:$/, ''); // AA:BB:CC... shape Android expects
+    return res.json([{ // the file Google checks
+      relation: ['delegate_permission/common.handle_all_urls'], // "this app may open https links on this host"
+      target: { // which app
+        namespace: 'android_app', // an Android app
+        package_name: config.androidPackage, // com.officialdev.eventkiosk
+        sha256_cert_fingerprints: [fingerprint], // the cert this APK was signed with
+      }, // end of target
+    }]); // end of file
+  }); // end of assetlinks
+
   app.use((req, res) => res.status(404).json({ error: 'Nothing here.' })); // any other address
 
   // eslint-disable-next-line no-unused-vars

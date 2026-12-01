@@ -6,6 +6,7 @@ import android.graphics.Bitmap // a picture in memory
 import android.graphics.Canvas // something to draw a picture on
 import androidx.activity.ComponentActivity // a blank screen to host our UI
 import androidx.compose.ui.test.ExperimentalTestApi // allows the newer wait helpers
+import androidx.compose.ui.test.assertIsDisplayed // "this must be on screen"
 import androidx.compose.ui.test.hasContentDescription // match by screen-reader label
 import androidx.compose.ui.test.hasText // match by text
 import androidx.compose.ui.test.junit4.createAndroidComposeRule // draws our UI inside a real Activity
@@ -237,6 +238,14 @@ class EndToEndTest { // start of the class
         shot("23-admin-approved") // screenshot
         val login = api("POST", "/api/auth/login", """{"email":"$NEW_EMAIL","password":"$NEW_PASSWORD"}""") // the new person signs in
         assertEquals("staff", login.getJSONObject("user").getString("role")) // as staff
+    } // end of test
+
+    @Test fun f_guestOpensInviteLinkAndLandsOnSeat() { // a tapped invite link signs the guest in
+        waitText("Welcome!") // first screen
+        vm.openInvite("RVPB-XQMT") // as if they tapped eventkiosk://invite?code=RVPB-XQMT
+        waitText("Welcome, Ada!") // Your Seat, already signed in
+        rule.onNodeWithText("Share my invite card").assertIsDisplayed() // they can re-share their card
+        shot("24-opened-from-invite-link") // screenshot
     } // end of test
 
     companion object { // shared by the sign-up tests above

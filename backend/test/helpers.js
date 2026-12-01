@@ -5,6 +5,7 @@ process.env.DB_NAME = process.env.TEST_DB_NAME || 'event_kiosk_test'; // never t
 process.env.JWT_SECRET = process.env.JWT_SECRET_TEST || 'test-secret-that-is-at-least-32-characters-long'; // a fixed test secret
 process.env.RATE_LIMIT_LOGIN_MAX = process.env.RATE_LIMIT_LOGIN_MAX || '1000'; // most tests log in a lot, so allow many tries
 process.env.RATE_LIMIT_CODE_MAX = process.env.RATE_LIMIT_CODE_MAX || '1000'; // same for invite codes
+process.env.RATE_LIMIT_INVITE_MAX = process.env.RATE_LIMIT_INVITE_MAX || '1000'; // same for the public invite page (the dedicated test lowers this)
 
 const fs = require('fs'); // read the SQL files
 const path = require('path'); // build file paths

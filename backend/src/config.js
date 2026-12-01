@@ -73,7 +73,12 @@ module.exports = { // share these settings with the rest of the server
     loginMax: Number(process.env.RATE_LIMIT_LOGIN_MAX || 10), // max staff/admin login attempts per IP per window
     codeMax: Number(process.env.RATE_LIMIT_CODE_MAX || 20), // max invite-code attempts per IP per window
     signupMax: Number(process.env.RATE_LIMIT_SIGNUP_MAX || 5), // max "create account" requests per IP per window
+    inviteMax: Number(process.env.RATE_LIMIT_INVITE_MAX || 30), // max invite-page views per IP per window (separate from login tries)
   }, // end of rateLimit
+  apkDownloadUrl: String(process.env.APK_DOWNLOAD_URL || '').trim(), // optional "Download the app" link on the invite page (empty = ask a host)
+  publicBaseUrl: String(process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''), // optional public website (your ngrok / tunnel link), no trailing slash
+  androidPackage: String(process.env.ANDROID_PACKAGE || 'com.officialdev.eventkiosk').trim(), // the app's id, for Android App Links
+  androidCertSha256: String(process.env.ANDROID_CERT_SHA256 || '').trim().replace(/:/g, '').toUpperCase(), // optional signing-cert fingerprint for assetlinks.json
   buildDbConfig, // shared so tests can check the database options
   db: buildDbConfig(process.env), // how to reach MySQL (worked out by buildDbConfig above)
 }; // end of the settings object

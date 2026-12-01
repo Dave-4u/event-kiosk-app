@@ -44,8 +44,11 @@ import androidx.compose.runtime.mutableStateOf // a value the screen watches
 import androidx.compose.runtime.remember // keep a value between redraws
 import androidx.compose.runtime.setValue // write state with "by"
 import androidx.compose.ui.Alignment // centre/start/end
+import androidx.compose.ui.platform.LocalContext // the screen, needed to open the share sheet
 import androidx.compose.ui.Modifier // size, padding...
 import androidx.compose.ui.draw.clip // cut to a shape
+import androidx.compose.ui.semantics.contentDescription // a label for tests and screen readers
+import androidx.compose.ui.semantics.semantics // attach that label
 import androidx.compose.ui.graphics.Color // a colour
 import androidx.compose.ui.graphics.vector.ImageVector // an icon picture
 import androidx.compose.ui.platform.testTag // a name tests can find
@@ -267,6 +270,7 @@ private fun GuestsTab(vm: AppViewModel) { // guest list with codes
         ) { // inside
             if (vm.guests.isEmpty()) item { EmptyState("🪑", "No guests yet", "Add a guest and we'll make their invite code.") } // empty
             items(vm.guests, key = { it.id }) { g -> // each guest
+                val context = LocalContext.current // this screen, so we can open the share sheet
                 KioskCard(padding = PaddingValues(14.dp)) { // card
                     Row(verticalAlignment = Alignment.CenterVertically) { // side by side
                         Initials(g.name) // initials circle
@@ -287,6 +291,14 @@ private fun GuestsTab(vm: AppViewModel) { // guest list with codes
                             ) // end of Text
                         } // end of Column
                     } // end of Row
+                    Text( // "Share invite" sits under the row, so the card stays tidy
+                        "Share invite", // the label
+                        style = MaterialTheme.typography.labelMedium, color = Kiosk.Orange, fontWeight = FontWeight.SemiBold, // orange, like a button
+                        modifier = Modifier // start of modifier
+                            .padding(top = 10.dp) // a little air under the row
+                            .clickable { vm.shareInvite(context, g) } // open the share sheet with the card, the words and the link
+                            .semantics { contentDescription = "Share invite for ${g.name}" }, // a clear name for tests and screen readers
+                    ) // end of Text
                 } // end of KioskCard
             } // end of items
         } // end of LazyColumn

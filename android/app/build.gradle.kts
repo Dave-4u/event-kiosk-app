@@ -21,6 +21,9 @@ android { // Android settings
         require(serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) { "kioskServerUrl must start with http:// or https:// (got $serverUrl)" } // catch typos at build time
         require(!serverUrl.contains('"') && !serverUrl.contains('\\')) { "kioskServerUrl must not contain quotes or backslashes" } // keep the generated code valid
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$serverUrl\"") // put that address into the code
+        // The https host used in the App Links intent-filter (from kioskServerUrl). Custom-scheme links work even if this is a local address.
+        val inviteHost = Regex("^https?://([^/:]+)").find(serverUrl)?.groupValues?.get(1) ?: "localhost" // the host from kioskServerUrl, or localhost
+        manifestPlaceholders["inviteLinkHost"] = inviteHost // plugged into AndroidManifest as ${inviteLinkHost}
     } // end of defaultConfig
 
     buildTypes { // debug and release builds
@@ -70,6 +73,7 @@ dependencies { // libraries the app uses
     debugImplementation("androidx.compose.ui:ui-test-manifest") // lets UI tests open a blank screen (debug only)
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0") // talks to the server over HTTP
+    implementation("com.google.zxing:core:3.5.3") // draws the QR code on the invite card (encode only, no camera)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3") // JSON reading/writing
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0") // background work without freezing the screen
     implementation("io.socket:socket.io-client:2.1.1") { // live updates from the server

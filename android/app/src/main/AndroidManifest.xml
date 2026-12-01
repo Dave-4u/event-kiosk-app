@@ -23,9 +23,12 @@
         android:theme="@style/Theme.EventKiosk">
         <!-- The one screen (everything else is drawn inside it with Compose).
              exported = the phone's launcher may open it; adjustResize = the keyboard pushes the screen up instead of covering it. -->
+        <!-- launchMode=singleTask: if the app is already open, a tapped invite link is delivered to this same screen
+             (onNewIntent) instead of starting a second copy. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <!-- Show this app on the home screen / app drawer and open this screen when tapped. -->
             <intent-filter>
@@ -34,6 +37,36 @@
                 <!-- "Put an icon in the launcher." -->
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Open eventkiosk://invite?code=XXXX-XXXX (and eventkiosk://invite/XXXX-XXXX) from a message or a web page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Split attributes: Android combines them, and lint wants one type of fact per tag. -->
+                <data android:scheme="eventkiosk" />
+                <data android:host="invite" />
+            </intent-filter>
+            <!-- Open https://your-server/invite/XXXX-XXXX in the app when Android App Links are set up
+                 (needs a stable https domain, the assetlinks file, and ANDROID_CERT_SHA256). autoVerify asks Android to check. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${inviteLinkHost}" />
+                <data android:pathPrefix="/invite" />
+                <data android:pathPrefix="/i" />
+            </intent-filter>
         </activity>
+        <!-- Lets WhatsApp (and other apps) read only the invite card PNG we just wrote, not the rest of the app. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

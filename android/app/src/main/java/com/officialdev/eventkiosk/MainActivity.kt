@@ -1,5 +1,6 @@
 package com.officialdev.eventkiosk // the app's main package
 
+import android.content.Intent // a tapped invite link arrives as one of these
 import android.os.Bundle // saved screen state from Android
 import androidx.activity.ComponentActivity // the base for a Compose screen
 import androidx.activity.compose.BackHandler // catches the phone's back button
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable // marks functions that draw UI
 import androidx.compose.runtime.LaunchedEffect // run something when a value changes
 import androidx.compose.ui.Alignment // top/centre/bottom
 import androidx.compose.ui.Modifier // size, padding...
+import com.officialdev.eventkiosk.data.InviteLink // reads the invite code out of a deep link
 import com.officialdev.eventkiosk.ui.admin.AdminScreen // admin area
 import com.officialdev.eventkiosk.ui.admin.AdminStaffScreen // admin staff list
 import com.officialdev.eventkiosk.ui.components.Banner // the message banner
@@ -44,7 +46,19 @@ class MainActivity : ComponentActivity() { // the one and only Android screen; C
         super.onCreate(savedInstanceState) // let Android do its part
         enableEdgeToEdge() // draw behind the system bars
         setContent { KioskTheme { KioskApp(vm) } } // show our app in our theme
+        openInviteFrom(intent) // if we were opened from an invite link, sign the guest in
     } // end of onCreate
+
+    override fun onNewIntent(intent: Intent) { // the app was already open and someone tapped an invite link
+        super.onNewIntent(intent) // let Android do its part
+        setIntent(intent) // remember this as the current intent
+        openInviteFrom(intent) // sign the guest in (or take them to their seat if they already are)
+    } // end of onNewIntent
+
+    private fun openInviteFrom(intent: Intent?) { // pull a code out of a link and hand it to the app's brain
+        val code = InviteLink.fromIntent(intent) ?: return // not an invite link: do nothing
+        vm.openInvite(code) // check the code and go to Your Seat
+    } // end of openInviteFrom
 } // end of MainActivity
 
 @Composable // draws UI

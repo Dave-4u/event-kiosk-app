@@ -161,6 +161,54 @@ Why only one person? Admins can see every guest, invite code and order. If any a
 one wrong "yes" could let a stranger hand out admin access to more strangers. With one owner, every new account
 goes through you. (We can change this later if your client's team grows, for example "admins can approve staff only".)
 
+## Sharing an invite with a guest
+
+After you add a guest in **Guests & codes**, tap **Share invite** next to their name. The phone opens the usual
+share menu (WhatsApp, Messages, Drive…). It sends a picture of their invite card (event, date, venue, their name,
+table and seat, the invite code, and a QR of the link) plus a short message with the link.
+
+When the guest opens the link:
+- If Event Kiosk is already on their phone, it opens, signs them in with their code, and shows **Your Seat**.
+  They don't have to type the code.
+- If the app isn't installed, they see a friendly web page with their own invite (nobody else's), an
+  **Open in Event Kiosk** button, and a note to ask you for the app. Once they install it, they can come back
+  and tap the button.
+
+The message also includes an `eventkiosk://invite?code=...` link. If they already have the app, that one opens it
+directly — handy because a free ngrok link may first show a "Visit Site" warning in the browser.
+
+A guest who is already signed in can tap **Share my invite card** on **Your Seat** to send or save the same card.
+
+**Why the link uses the invite code (not a second token):** the code is already a secret (hundreds of billions of
+possibilities) and is already printed on the card. The link is the digital version of that card. When you tap
+**New code**, the old card and the old link stop working together. A second token would need its own reset and
+wouldn't really be safer, because anyone with the share link can still sign in as that guest — that's the point.
+
+**On your PC after you pull this update:**
+
+```
+git pull
+```
+
+Restart the server (stop it, then in `backend` run `npm start`). You can optionally add these to `backend\.env`:
+
+```
+PUBLIC_BASE_URL=https://waneta-baddish-bebe.ngrok-free.dev
+APK_DOWNLOAD_URL=
+```
+
+`PUBLIC_BASE_URL` is optional. If you leave it empty, the page uses the address the guest already opened (your ngrok
+or Cloudflare link). `APK_DOWNLOAD_URL` is a public link to your APK, if you have one (for example a Drive link).
+The GitHub release is private, so don't point this at GitHub unless the APK is somewhere public. Leave it empty to
+keep the "ask your host for the app" note.
+
+Then press **▶** in Android Studio (or build a new APK) and install it. The share button and "open from a link"
+need this new app; the v1.1.0 APK doesn't have them. You don't need a new database table or `db:migrate`.
+
+To turn on Android App Links (so `https://your-server/invite/...` opens the app without a chooser), you need a
+stable https domain, the APK's signing-certificate fingerprint in `ANDROID_CERT_SHA256`, and a rebuilt app.
+Until then, the `eventkiosk://` link and the orange button still work.
+
 ## Updating your PC from version 1.0
 
 You already have the app running with your own admin account. Your data stays. Do this once:
@@ -355,14 +403,15 @@ All of these were run on a Linux build machine on 1 Dec 2026, against a real dat
 
 | What | Command | Result |
 |---|---|---|
-| Server API tests | `cd backend && npm test` | **70 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (2 Nigerian menu, 19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security, 10 sign-up/approval, 4 sign-up limits & proxy, 3 migration) |
+| Server API tests | `cd backend && npm test` | **79 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (9 invite page, 2 Nigerian menu, 19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security, 10 sign-up/approval, 4 sign-up limits & proxy, 3 migration) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
-| App unit + UI tests | `./gradlew testDebugUnitTest` | **20 passed, 0 failed** (includes a 122-item menu: scrolls, Food/Drinks headings, 18+ badge) |
+| App unit + UI tests | `./gradlew testDebugUnitTest` | **30 passed, 0 failed** (includes invite-link parsing, auto sign-in to Your Seat, and a rendered invite card) |
 | App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |
-| App + real server, end to end | `scripts/e2e-android.sh` | **5 passed, 0 failed** (guest, staff, admin, sign-up, approval journeys; 23 screenshots) |
+| App + real server, end to end | `scripts/e2e-android.sh` | **6 passed, 0 failed** (guest, staff, admin, sign-up, approval, and open-from-invite-link journeys; 24 screenshots) |
 | Build the APK | `./gradlew assembleDebug` | ✅ version 1.1.0, about 11.4 MB |
 | Through a real Cloudflare quick tunnel | `cloudflared tunnel --url http://127.0.0.1:4100` on the build machine | ✅ health check, wrong password → "Invalid login", owner login, live Socket.IO over **websocket** and **long-polling**, sign-up → live `account:new` → "waiting for approval" → approve → sign in. The server saw each visitor's real IP, and a faked `X-Forwarded-For` was ignored. |
 | `db:add:nigerian` on a clean-setup database | run twice on MySQL 8.0.46, then `--also-my-events` twice | ✅ 6 events + 732 items first time, 0 the second time; own event got only its missing items; no guests or staff added; the menu showed and took an order through the API |
+| Public invite page `GET /invite/:code` | valid code, unknown/bad code (same generic 404), HTML escaping, rate limit, on MariaDB and MySQL 8 | ✅ |
 | `db:migrate` on a real 1.0 database | old `db:setup:clean`, then the new `npm run db:migrate` twice (MySQL 8.0.46) | ✅ columns added, admin became owner, second run "already up to date" |
 
 The end-to-end tests drive the real app screens (on the computer, with Robolectric) while they talk to the real server.
@@ -381,6 +430,9 @@ and the guest's screen changes to "On its way to you" and then "Enjoy your meal!
 - The new sign-up and approval screens were tested with Robolectric (see screenshots 18–23), not yet on a real phone.
 - `db:add:nigerian` wasn't run on your Windows database. It was run on a fresh clean-setup database on the build machine.
 - The big menu screens were tested with Robolectric only, not on a real phone.
+- Share invite, the invite card, and opening a link to auto sign-in were tested with Robolectric and a real local server, not on a real phone or through WhatsApp.
+- The ngrok "Visit Site" interstitial and Android App Links (assetlinks + a real signing certificate) were not tested end-to-end on a phone.
+- `APK_DOWNLOAD_URL` was tested as empty (the "ask your host" note). A real public APK link wasn't set, because the GitHub release is private.
 
 ## About the comments
 

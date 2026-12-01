@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember // keep a value between redraws
 import androidx.compose.runtime.saveable.rememberSaveable // keep a value even after rotation
 import androidx.compose.runtime.setValue // write state with "by"
 import androidx.compose.ui.Alignment // centre/start/end
+import androidx.compose.ui.platform.LocalContext // the screen, needed to open the share sheet
 import androidx.compose.ui.Modifier // size, padding...
 import androidx.compose.ui.draw.alpha // see-through
 import androidx.compose.ui.draw.clip // cut to a shape
@@ -185,7 +186,10 @@ fun YourSeatScreen(vm: AppViewModel) { // welcome + seat
                 } // end of Row
             } // end of KioskCard
         } // end of if
-        Spacer(Modifier.weight(1f)) // push the button down
+        Spacer(Modifier.weight(1f)) // push the buttons down
+        val context = LocalContext.current // this screen, so we can open the share sheet
+        SecondaryButton("Share my invite card", onClick = { vm.shareInvite(context, g) }) // the guest can re-send or save their own card
+        Spacer(Modifier.height(10.dp)) // gap
         PrimaryButton("See the menu", onClick = { vm.go(Screen.Menu) }) // open the menu
     } // end of Column
 } // end of YourSeatScreen

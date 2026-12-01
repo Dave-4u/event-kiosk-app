@@ -44,6 +44,19 @@ It's here so you can learn from it, and so nobody has to fight the same thing tw
 | 30 | **Design problem:** "That email is already used" on sign-up would tell strangers which emails have accounts. | It's a common way to collect staff emails for later attacks. | The server gives the **same** "request sent" answer either way and changes nothing. It also hashes the password first both times, so the timing matches. |
 | 31 | Right after the quick tunnel started, the test said "Could not resolve host: ….trycloudflare.com", and kept saying it for a while. | A brand-new tunnel link takes a few seconds to exist on the internet. The first lookup failed, and the computer remembered that "not found" answer for a while. | Waited and checked with a fresh lookup, and it worked. The README tells Dave to **wait about 30 seconds** before typing a new link into the phone. |
 
+
+### Share invite cards and deep links (1 Dec 2026)
+
+| # | What happened | Why | Fix |
+|---|---|---|---|
+| 32 | The Android Gradle file failed with "Unresolved reference: net" on `java.net.URI(serverUrl)`. | In a Gradle Kotlin script, `java.net` is not on the script classpath the same way it is in the app. | Read the host out of `kioskServerUrl` with a small regex instead. The App Links intent-filter still gets the right host. |
+| 33 | Lint warned `IntentFilterUniqueDataAttributes` twice on the new invite-link filters. | Android wants each `<data>` tag to hold one kind of fact (scheme, or host, or path), not all of them in one tag. | Split the tags. Lint is clean again (0 issues). |
+| 34 | The first version of the invite card cut the QR code off at the bottom of the white card, and the hint under it was missing. | The drawing added up to more height than the card had, so the QR sat over the rounded bottom edge. | Made the picture taller and tightened the gaps so the QR and "Scan or open the link…" sit fully inside the card. |
+| 35 | The "open the same invite link again" test expected 1 server call but saw 3. | We snapped the request count before the first sign-in's menu and orders calls had finished, then those two arrived during the second check. | Wait until all three first-sign-in calls have finished, then check that a second tap of the same link adds none. |
+| 36 | An early parse of invite links treated `?code=` as an invite on *any* host, including `eventkiosk://other?code=...`. | The query-string was read first, before we checked that the link was one of ours. | We only read a code from `eventkiosk://invite...` or from `http(s)://.../invite/` and `/i/`. Other links are ignored. |
+
+**End state (share invites):** backend 79/79 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 30/30, end-to-end 6/6 (24 screenshots), lint clean, `npm audit` 0 vulnerabilities.
+
 **End state (v1.1):** backend 68/68 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 19/19, end-to-end 5/5 (23 screenshots), lint clean,
 `npm audit` 0 vulnerabilities, and the full flow worked through a real Cloudflare quick tunnel.
 

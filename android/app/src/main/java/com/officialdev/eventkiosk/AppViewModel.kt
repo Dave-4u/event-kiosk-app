@@ -15,6 +15,8 @@ import com.officialdev.eventkiosk.data.ApiException // a friendly server error
 import com.officialdev.eventkiosk.data.Cart // the guest's tray
 import com.officialdev.eventkiosk.data.Event // an event
 import com.officialdev.eventkiosk.data.Guest // a guest
+import com.officialdev.eventkiosk.data.InviteLink // cleans an invite code from a deep link
+import com.officialdev.eventkiosk.data.InviteShare // draws the card and opens the share sheet
 import com.officialdev.eventkiosk.data.LiveUpdates // Socket.IO connection
 import com.officialdev.eventkiosk.data.MenuItem // a dish or drink
 import com.officialdev.eventkiosk.data.Order // an order
@@ -140,6 +142,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
     } // end of updateServer
 
     // ---------- sign in / out ----------
+    fun openInvite(code: String) { // the guest arrived from a share link (eventkiosk://... or the https invite page)
+        val cleaned = InviteLink.normalize(code) // make it XXXX-XXXX, or null if it isn't a real code
+        if (cleaned == null) { say("That invite link doesn't look right. Try typing the code on your card."); return } // bad shape
+        if (guest?.inviteCode?.equals(cleaned, ignoreCase = true) == true) { // already signed in as this guest
+            resetTo(Screen.YourSeat) // just show their seat (no extra sign-in)
+            return // done
+        } // end of already-signed-in branch
+        if (guest != null || user != null) { // someone else (or staff) is signed in on this phone
+            live.disconnect() // close their live updates
+            api.token = null // forget their token
+            guest = null; user = null // nobody signed in, so enterCode can sign the new guest in
+            cart = Cart(); menu = emptyList(); myOrders = emptyList(); orders = emptyList() // clear leftover data
+            stats = Stats(); guests = emptyList(); adminOrders = emptyList(); staffList = emptyList(); pendingAccounts = emptyList() // clear admin data
+        } // end of switch-user branch
+        enterCode(cleaned) // the same sign-in the typed-code button uses, then Your Seat
+    } // end of openInvite
+
+    fun eventFor(guest: Guest): Event = // the event to put on a share card (from the guest, or the admin's event list)
+        guest.event // already attached when the guest signed in
+            ?: events.firstOrNull { it.id == guest.eventId } // admin list: look up venue and date
+            ?: Event(id = guest.eventId ?: 0, name = guest.eventName ?: "Your event") // name only, if that's all we have
+
+    fun shareInvite(context: Context, guest: Guest) { // "Share invite" on the admin list, or "Share my invite card" on Your Seat
+        if (guest.inviteCode.isBlank()) { say("This guest doesn't have a code yet."); return } // shouldn't happen
+        try { // drawing or opening the share sheet can fail
+            InviteShare.share(context, guest, eventFor(guest), serverUrl) // picture + words + both links
+        } catch (e: Exception) { // something went wrong
+            Log.e("EventKiosk", "Could not share invite", e) // note for developers
+            say("We couldn't open the share menu. Please try again.") // a calm message
+        } // end of try/catch
+    } // end of shareInvite
+
     fun enterCode(code: String) { // guest typed their invite code
         if (code.isBlank()) { say("Please type the code on your invite card."); return } // nothing typed
         work { // talk to the server
