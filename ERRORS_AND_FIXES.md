@@ -22,5 +22,6 @@ It's here so you can learn from it, and so nobody has to fight the same thing tw
 | 15 | Lint gave 1 warning and 1 hint after the comments pass: "mipmap-anydpi-v26 folder is unnecessary" and "prefer mutableIntStateOf". | minSdk is already 26, and a plain number state was boxed. | Renamed the folder to `mipmap-anydpi` and used `mutableIntStateOf`. Lint now says "No issues found". |
 | 16 | Some lines sat inside long SQL or JSON text, where `//` comments aren't allowed. | You can't put a JavaScript/Kotlin comment inside a string. | Used SQL `--` comments inside SQL text, and split test JSON into pieces with a comment on each. All tests re-run and pass. |
 | 17 | Twice, a long command was cut off part-way. | A new instruction arrived while it was running. | Ran long test jobs in the background and checked their results after. |
+| 18 | (Clean setup work) Nothing broke, but there was one risk: the clean-setup tests could pick up a real `ADMIN_PASSWORD` from `backend/.env`. | `dotenv` reads `.env` from the folder the command runs in. | The tests run the command from a temporary folder and pass the admin details themselves. A pseudo-terminal check confirmed that the typed password is hidden and never printed. |
 
-**End state:** backend 37/37, Android unit/UI 15/15, end-to-end 3/3, lint clean, `npm audit` 0 vulnerabilities.
+**End state:** backend 43/43, Android unit/UI 15/15, end-to-end 3/3, lint clean, `npm audit` 0 vulnerabilities.

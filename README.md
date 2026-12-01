@@ -49,7 +49,7 @@ npm run db:setup              # creates the tables and adds the demo data
 npm start                     # → "Event Kiosk API listening on port 4000"
 ```
 
-Want an empty database with no demo data? Use `npm run db:setup -- --no-seed`.
+Setting up for a real event? See [Going live with real data](#going-live-with-real-data) below.
 Check it's alive: open `http://localhost:4000/api/health` in a browser.
 
 ### 3. The app
@@ -75,6 +75,41 @@ The app needs to know where the server is. Tap **Server settings** at the bottom
   If it won't connect, your computer's firewall is probably blocking port 4000. Allow it.
 
 The app remembers the address, so you only do this once per phone.
+
+## Going live with real data
+
+The demo data is great for trying things out. For a real event you want an empty database with just **your** admin account.
+These steps work on Windows (use **Command Prompt** or **PowerShell**). Mac and Linux are the same, except you use `cp` instead of `copy`.
+
+1. **Open the backend folder** in a terminal:
+   ```
+   cd event-kiosk-app\backend
+   ```
+2. **Make your settings file** (skip this if you already have `.env`):
+   ```
+   copy .env.example .env
+   notepad .env
+   ```
+3. In Notepad, fill in `DB_PASSWORD` and a long random `JWT_SECRET`, and set `NODE_ENV=production`.
+   You can also fill in `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. If you leave them empty, you'll be asked in the
+   terminal, and the password won't show on screen while you type. Save and close.
+4. **Install and set up:**
+   ```
+   npm install
+   npm run db:setup:clean
+   ```
+   You'll see `Clean database "event_kiosk" is ready. Admin account: you@example.com`.
+5. **Start the server:** `npm start`. Sign in to the app with your admin email and password, then add your event,
+   guests, menu and staff from the admin screens. Each guest gets their own random invite code.
+6. If you put `ADMIN_PASSWORD` in `.env`, **delete that line now**. The account is already made.
+
+**Rules and safety:**
+- The admin password must be **at least 10 characters with letters and numbers**. Weak ones are refused and nothing changes.
+  The password is stored only as a bcrypt hash and is never printed.
+- If the database **already has data**, the command stops and changes nothing. That protects a live event from being wiped by mistake.
+  To really delete everything and start over, run `npm run db:setup:clean -- --force`. It prints a warning
+  and gives you 5 seconds to press **Ctrl+C** to cancel.
+- `npm run db:setup` (no `:clean`) still loads the demo data. **Don't run it on your real database.** It wipes the tables.
 
 ## Demo logins
 
@@ -111,7 +146,7 @@ All of these were run on a Linux build machine on 1 Dec 2026, against a real Mar
 
 | What | Command | Result |
 |---|---|---|
-| Server API tests | `cd backend && npm test` | **37 passed, 0 failed** (19 API, 4 live-update, 14 security) |
+| Server API tests | `cd backend && npm test` | **43 passed, 0 failed** (19 API, 6 clean-setup, 4 live-update, 14 security) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
 | App unit + UI tests | `./gradlew testDebugUnitTest` | **15 passed, 0 failed** |
 | App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |

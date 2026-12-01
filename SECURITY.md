@@ -55,8 +55,8 @@ test, and all of them pass (see "Test results" at the bottom).
 
 ## Things you must do before a real event
 
-1. **Change the demo passwords** (`Admin@Kiosk2026`, `Staff@Kiosk2026`), or start with `npm run db:setup -- --no-seed`
-   and create your own admin.
+1. **Don't use the demo data.** Set up with `npm run db:setup:clean`. It creates no demo accounts, just one admin with a
+   strong password you choose (see README → "Going live with real data").
 2. **Set a strong `JWT_SECRET`** (the README shows a one-line command) and `NODE_ENV=production`.
 3. **Use HTTPS.** Out of the box the app talks plain `http://` so it works easily on a local Wi-Fi. On an open or shared
    network, traffic could be read. Put the server behind HTTPS (for example Nginx or Caddy with a certificate),
@@ -65,7 +65,7 @@ test, and all of them pass (see "Test results" at the bottom).
 
 ## Test results (1 Dec 2026)
 
-`backend/test/security.test.js`: **14 of 14 passed**, as part of **37 of 37** backend tests.
+`backend/test/security.test.js`: **14 of 14 passed**, as part of **43 of 43** backend tests.
 
 | Test | Result |
 |---|---|

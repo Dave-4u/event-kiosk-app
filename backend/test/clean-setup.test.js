@@ -1,0 +1,91 @@
+// clean-setup.test.js — checks "npm run db:setup:clean": no demo data, one admin, hashed password, weak passwords refused.
+
+const { test, after } = require('node:test'); // Node's built-in test runner
+const assert = require('node:assert/strict'); // "this must be true" checks
+const os = require('os'); // to find a temporary folder
+const path = require('path'); // build file paths
+const { spawnSync } = require('child_process'); // run the setup command like a person would
+const bcrypt = require('bcryptjs'); // check the stored hash
+const { resetDb, pool } = require('./helpers'); // our test tools (these point at the TEST database)
+const { passwordProblem } = require('../scripts/db-setup-clean'); // the password rule, tested directly
+
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'db-setup-clean.js'); // the command we're testing
+const GOOD = { ADMIN_NAME: 'Mrs. Adaeze Nwosu', ADMIN_EMAIL: 'Adaeze@Example.com', ADMIN_PASSWORD: 'Jollof2026Party' }; // a real-looking admin
+
+function runClean(admin, args = []) { // runs the setup command with these admin details
+  const env = { ...process.env, ...admin }; // test database settings plus the admin details
+  for (const k of ['ADMIN_NAME', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']) if (!(k in admin)) delete env[k]; // leave out anything not given
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { env, cwd: os.tmpdir(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); // no terminal, no .env file
+  return { code: r.status, out: r.stdout + r.stderr }; // exit code and everything it printed
+} // end of runClean
+
+async function count(table) { // number of rows in one table
+  const [[{ n }]] = await pool.query(`SELECT COUNT(*) AS n FROM \`${table}\``); // table names here are our own fixed words
+  return Number(n); // as a number
+} // end of count
+
+after(async () => { await resetDb(); await pool.end(); }); // put the demo data back for other tests, then close
+
+test('password rule: 10+ characters with letters and numbers', () => { // the rule itself
+  assert.equal(passwordProblem('Jollof2026Party'), null); // strong enough
+  assert.match(passwordProblem('Short1'), /at least 10/); // too short
+  assert.match(passwordProblem('onlyletterslong'), /number/); // no numbers
+  assert.match(passwordProblem('1234567890123'), /letter/); // no letters
+}); // end of test
+
+test('refuses to wipe a database that already has data (without --force)', async () => { // safety first
+  await resetDb(); // load the demo data so the database is "in use"
+  const r = runClean(GOOD); // try a clean setup
+  assert.notEqual(r.code, 0); // it must fail
+  assert.match(r.out, /already has \d+ rows/); // with a clear reason
+  assert.match(r.out, /--force/); // and how to go ahead
+  assert.equal(await count('guests'), 5); // demo guests are still there: nothing was deleted
+}); // end of test
+
+test('weak password is refused and nothing is changed', async () => { // weak password
+  for (const pw of ['short1A', 'nonumbershere', '12345678901']) { // too short, no numbers, no letters
+    const r = runClean({ ...GOOD, ADMIN_PASSWORD: pw }, ['--force']); // even with --force
+    assert.notEqual(r.code, 0); // it must fail
+    assert.match(r.out, /Nothing was changed/); // and say so
+    assert.ok(!r.out.includes(pw)); // the password is never printed
+  } // end of loop
+  assert.equal(await count('guests'), 5); // database untouched
+}); // end of test
+
+test('missing admin details with no terminal gives a clear message', async () => { // no .env values, no keyboard
+  const r = runClean({}, ['--force']); // nothing given
+  assert.notEqual(r.code, 0); // fails
+  assert.match(r.out, /ADMIN_NAME, ADMIN_EMAIL and ADMIN_PASSWORD/); // tells you what to set
+}); // end of test
+
+test('--force wipes it: no demo rows, exactly one admin, password hashed and never printed', async () => { // the happy path
+  const r = runClean(GOOD, ['--force']); // go ahead
+  assert.equal(r.code, 0, r.out); // success
+  assert.match(r.out, /WARNING/); // it warned about deleting
+  assert.match(r.out, /adaeze@example\.com/); // shows the admin email (made lower case)
+  assert.ok(!r.out.includes(GOOD.ADMIN_PASSWORD)); // never shows the password
+  for (const t of ['events', 'guests', 'menu_items', 'orders', 'order_items']) assert.equal(await count(t), 0, t); // no demo data at all
+  const [staff] = await pool.query('SELECT name, email, role, password_hash FROM staff'); // everyone in staff
+  assert.equal(staff.length, 1); // only one person
+  assert.equal(staff[0].role, 'admin'); // and they're the admin
+  assert.equal(staff[0].email, 'adaeze@example.com'); // with the right email
+  assert.notEqual(staff[0].password_hash, GOOD.ADMIN_PASSWORD); // not stored as plain text
+  assert.ok(bcrypt.getRounds(staff[0].password_hash) >= 12); // bcrypt cost 12 or more
+  assert.ok(await bcrypt.compare(GOOD.ADMIN_PASSWORD, staff[0].password_hash)); // and it really is their password
+}); // end of test
+
+test('an empty database is set up without needing --force, and the admin can sign in', async () => { // fresh install
+  await pool.query('SET FOREIGN_KEY_CHECKS = 0'); // allow emptying tables in any order
+  for (const t of ['order_items', 'orders', 'menu_items', 'guests', 'staff', 'events']) await pool.query(`DELETE FROM \`${t}\``); // empty every table
+  await pool.query('SET FOREIGN_KEY_CHECKS = 1'); // links back on
+  const r = runClean(GOOD); // no --force needed
+  assert.equal(r.code, 0, r.out); // success
+  const { startServer } = require('./helpers'); // a real server
+  const { server, url } = await startServer(); // start it
+  try { // always stop it
+    const res = await fetch(url + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: GOOD.ADMIN_EMAIL, password: GOOD.ADMIN_PASSWORD }) }); // sign in
+    assert.equal(res.status, 200); // it works
+    const body = await res.json(); // the answer
+    assert.equal(body.user.role, 'admin'); // as admin
+  } finally { server.close(); } // stop the server
+}); // end of test

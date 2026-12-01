@@ -10,6 +10,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "db:setup": "node scripts/db-setup.js",
+    "db:setup:clean": "node scripts/db-setup-clean.js",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "keywords": [],
