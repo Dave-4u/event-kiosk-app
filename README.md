@@ -115,6 +115,31 @@ These steps work on Windows (use **Command Prompt** or **PowerShell**). Mac and 
   and gives you 5 seconds to press **Ctrl+C** to cancel.
 - `npm run db:setup` (no `:clean`) still loads the demo data. **Don't run it on your real database.** It wipes the tables.
 
+## Adding a Nigerian menu and sample events
+
+This adds a big Nigerian menu and 6 upcoming sample events to the database you already have.
+It **does not** add guests, invite codes or staff. You add those yourself in the admin app.
+
+```
+git pull
+cd backend
+npm run db:add:nigerian
+```
+
+What you get:
+- **6 events** (Dec 2026 to Mar 2027, in Abuja, Lagos and Port Harcourt), each with the full menu.
+- **122 menu items per event**: 66 dishes (jollof, fried rice, ofada, egusi, afang, banga, oha, pepper soup, suya, asun,
+  small chops, moi moi, dodo, chin chin and more) and 56 drinks (zobo, kunu, tiger nut, chapman, juices, smoothies,
+  soft drinks, malt, water, beers, palm wine, wines, champagne, spirits, cream liqueur and cocktails).
+- **28 drinks are alcoholic.** Their description starts with "Alcoholic (18+)." and the app shows an amber **18+** badge.
+
+Safe to use:
+- Run it as many times as you like. Anything that's already there (same name) is skipped. Nothing is deleted or changed.
+- Every item is a normal menu item, so you can switch it off, or add your own, in the admin app's **Menu** tab.
+- Your own events are left alone. If you also want the menu on them, run:
+  `npm run db:add:nigerian -- --also-my-events`
+  It only adds the items an event is missing.
+
 ## Staff and admin sign-up (you approve them)
 
 New people don't need you to type their details any more. They make their own account, and you say yes or no.
@@ -330,13 +355,14 @@ All of these were run on a Linux build machine on 1 Dec 2026, against a real dat
 
 | What | Command | Result |
 |---|---|---|
-| Server API tests | `cd backend && npm test` | **68 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security, 10 sign-up/approval, 4 sign-up limits & proxy, 3 migration) |
+| Server API tests | `cd backend && npm test` | **70 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (2 Nigerian menu, 19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security, 10 sign-up/approval, 4 sign-up limits & proxy, 3 migration) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
-| App unit + UI tests | `./gradlew testDebugUnitTest` | **19 passed, 0 failed** |
+| App unit + UI tests | `./gradlew testDebugUnitTest` | **20 passed, 0 failed** (includes a 122-item menu: scrolls, Food/Drinks headings, 18+ badge) |
 | App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |
 | App + real server, end to end | `scripts/e2e-android.sh` | **5 passed, 0 failed** (guest, staff, admin, sign-up, approval journeys; 23 screenshots) |
 | Build the APK | `./gradlew assembleDebug` | ✅ version 1.1.0, about 11.4 MB |
 | Through a real Cloudflare quick tunnel | `cloudflared tunnel --url http://127.0.0.1:4100` on the build machine | ✅ health check, wrong password → "Invalid login", owner login, live Socket.IO over **websocket** and **long-polling**, sign-up → live `account:new` → "waiting for approval" → approve → sign in. The server saw each visitor's real IP, and a faked `X-Forwarded-For` was ignored. |
+| `db:add:nigerian` on a clean-setup database | run twice on MySQL 8.0.46, then `--also-my-events` twice | ✅ 6 events + 732 items first time, 0 the second time; own event got only its missing items; no guests or staff added; the menu showed and took an order through the API |
 | `db:migrate` on a real 1.0 database | old `db:setup:clean`, then the new `npm run db:migrate` twice (MySQL 8.0.46) | ✅ columns added, admin became owner, second run "already up to date" |
 
 The end-to-end tests drive the real app screens (on the computer, with Robolectric) while they talk to the real server.
@@ -353,6 +379,8 @@ and the guest's screen changes to "On its way to you" and then "Enjoy your meal!
   on the Linux build machine. The `cloudflared` command inside them was tested on Linux.
 - The permanent named tunnel (Option 2) wasn't tested, because it needs your Cloudflare account and domain.
 - The new sign-up and approval screens were tested with Robolectric (see screenshots 18–23), not yet on a real phone.
+- `db:add:nigerian` wasn't run on your Windows database. It was run on a fresh clean-setup database on the build machine.
+- The big menu screens were tested with Robolectric only, not on a real phone.
 
 ## About the comments
 

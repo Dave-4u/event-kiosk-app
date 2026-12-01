@@ -12,6 +12,7 @@
     "db:setup": "node scripts/db-setup.js",
     "db:setup:clean": "node scripts/db-setup-clean.js",
     "db:migrate": "node scripts/db-migrate.js",
+    "db:add:nigerian": "node scripts/db-add-nigerian.js",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "keywords": [],

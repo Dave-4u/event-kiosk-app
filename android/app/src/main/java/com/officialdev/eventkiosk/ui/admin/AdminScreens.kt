@@ -58,7 +58,9 @@ import com.officialdev.eventkiosk.AppViewModel // the app's brain
 import com.officialdev.eventkiosk.data.Order // an order
 import com.officialdev.eventkiosk.data.OrderStatus // the three steps
 import com.officialdev.eventkiosk.data.User // a staff/admin account (or a sign-up request)
+import com.officialdev.eventkiosk.ui.components.AlcoholBadge // the small 18+ chip
 import com.officialdev.eventkiosk.ui.components.EmptyState // friendly empty message
+import com.officialdev.eventkiosk.ui.components.MenuSectionHeader // Food / Drinks headings
 import com.officialdev.eventkiosk.ui.components.HeaderIcon // round header button
 import com.officialdev.eventkiosk.ui.components.Initials // initials circle
 import com.officialdev.eventkiosk.ui.components.KioskCard // rounded card
@@ -316,11 +318,19 @@ private fun MenuTab(vm: AppViewModel) { // menu with on/off switches
         EventPicker(vm) // choose event
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // list
             if (vm.adminMenu.isEmpty()) item { EmptyState("🥘", "Empty menu", "Add the first dish for this event.") } // empty
-            items(vm.adminMenu, key = { it.id }) { m -> // each item
+            vm.adminMenu.forEachIndexed { i, m -> // each item, with a heading where the category changes
+                if (i == 0 || vm.adminMenu[i - 1].category != m.category) { // first item of Food or of Drinks
+                    val n = vm.adminMenu.count { it.category == m.category } // how many in this section
+                    item(key = "h-${m.category}-$i") { MenuSectionHeader(if (m.category == "drink") "Drinks" else "Food", n) } // the heading
+                } // end of heading
+                item(key = m.id) { // the item's card
                 KioskCard(background = if (m.available) Kiosk.Card else Kiosk.Disabled) { // grey when off
                     Row(verticalAlignment = Alignment.CenterVertically) { // side by side
                         Column(Modifier.weight(1f)) { // text
-                            Text(m.name, style = MaterialTheme.typography.titleMedium) // name
+                            Row(verticalAlignment = Alignment.CenterVertically) { // name + optional 18+ badge
+                                Text(m.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false)) // name
+                                if (m.isAlcoholic) AlcoholBadge() // small "18+" chip
+                            } // end of Row
                             Text( // explanation
                                 if (m.available) "Available" else "Unavailable — guests see it greyed out", // which text
                                 style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, // small grey
@@ -333,7 +343,8 @@ private fun MenuTab(vm: AppViewModel) { // menu with on/off switches
                         ) // end of Switch
                     } // end of Row
                 } // end of KioskCard
-            } // end of items
+                } // end of item
+            } // end of forEachIndexed
         } // end of LazyColumn
         Box(Modifier.padding(16.dp)) { PrimaryButton("Add item", onClick = { adding = true }) } // open dialog
     } // end of page

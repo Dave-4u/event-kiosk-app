@@ -37,7 +37,14 @@ data class MenuItem( // one dish or drink
     val category: String = "food", // "food" or "drink"
     val available: Boolean = true, // false = greyed out, can't be ordered
     val eventId: Int? = null, // which event's menu (admin only)
-) // end of MenuItem
+) { // start of extra helpers
+    val isAlcoholic: Boolean get() = description.startsWith(ALCOHOL_PREFIX) // drinks marked "Alcoholic (18+)." get an 18+ badge
+    val cleanDescription: String get() = description.removePrefix(ALCOHOL_PREFIX).trim() // the description without that label (the badge shows it)
+
+    companion object { // shared values
+        const val ALCOHOL_PREFIX = "Alcoholic (18+)." // how the server's Nigerian menu marks alcohol (the database has no tag column)
+    } // end of companion
+} // end of MenuItem
 
 @Serializable // can be read from JSON
 data class OrderLine(val menuItemId: Int, val name: String, val qty: Int) // one line in an order: "2 x Jollof Rice"

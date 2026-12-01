@@ -364,3 +364,21 @@ fun KioskTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) { // s
         } // end of forEach
     } // end of Row
 } // end of KioskTabs
+
+/** Small heading inside a menu list: "Food · 66" or "Drinks · 56". */
+@Composable // draws UI
+fun MenuSectionHeader(title: String, count: Int) { // start of MenuSectionHeader
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) { // title + count side by side
+        Text(title, style = MaterialTheme.typography.titleMedium) // "Food"
+        Spacer(Modifier.width(8.dp)) // gap
+        Text("$count", style = MaterialTheme.typography.labelMedium, color = Kiosk.Muted) // how many
+    } // end of Row
+} // end of MenuSectionHeader
+
+/** Little amber "18+" chip next to drinks that contain alcohol. */
+@Composable // draws UI
+fun AlcoholBadge() { // start of AlcoholBadge
+    Box( // the chip
+        Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(Kiosk.AmberSoft).padding(horizontal = 8.dp, vertical = 2.dp), // soft amber pill
+    ) { Text("18+", style = MaterialTheme.typography.labelSmall, color = Kiosk.Amber) } // the label
+} // end of AlcoholBadge

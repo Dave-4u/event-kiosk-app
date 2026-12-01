@@ -57,6 +57,8 @@ import com.officialdev.eventkiosk.data.Guest // a guest
 import com.officialdev.eventkiosk.data.MenuItem // a dish
 import com.officialdev.eventkiosk.data.Order // an order
 import com.officialdev.eventkiosk.data.OrderStatus // the three steps
+import com.officialdev.eventkiosk.ui.components.AlcoholBadge // the small 18+ chip
+import com.officialdev.eventkiosk.ui.components.MenuSectionHeader // Food / Drinks headings
 import com.officialdev.eventkiosk.ui.components.EmptyState // friendly empty message
 import com.officialdev.eventkiosk.ui.components.HeaderIcon // round header button
 import com.officialdev.eventkiosk.ui.components.KioskCard // rounded card
@@ -245,10 +247,17 @@ fun MenuList( // start of MenuList
         EmptyState("🍽️", "The menu is on its way", "The kitchen hasn't posted tonight's menu yet. Tap refresh in a moment.", modifier) // friendly
         return // stop here
     } // end of if
+    val food = menu.filter { it.category != "drink" } // dishes (anything that isn't a drink)
+    val drinks = menu.filter { it.category == "drink" } // drinks
     LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // scrolling list
-        items(menu, key = { it.id }) { item -> // one row per item
+        if (food.isNotEmpty()) item(key = "h-food") { MenuSectionHeader("Food", food.size) } // "Food · 66" heading
+        items(food, key = { it.id }) { item -> // one row per dish
             MenuRow(item, cart.qty(item.id), { onAdd(item) }, { onRemove(item) }) // the row
-        } // end of items
+        } // end of food items
+        if (drinks.isNotEmpty()) item(key = "h-drinks") { MenuSectionHeader("Drinks", drinks.size) } // "Drinks · 56" heading
+        items(drinks, key = { it.id }) { item -> // one row per drink
+            MenuRow(item, cart.qty(item.id), { onAdd(item) }, { onRemove(item) }) // the row
+        } // end of drink items
     } // end of LazyColumn
 } // end of MenuList
 
@@ -261,9 +270,12 @@ private fun MenuRow(item: MenuItem, qty: Int, onAdd: () -> Unit, onRemove: () ->
     KioskCard(background = bg, modifier = Modifier.testTag("menu-${item.id}")) { // the card
         Row(verticalAlignment = Alignment.CenterVertically) { // side by side
             Column(Modifier.weight(1f).alpha(if (item.available) 1f else 0.55f)) { // name + line (faded if unavailable)
-                Text(item.name, style = MaterialTheme.typography.titleMedium) // name
+                Row(verticalAlignment = Alignment.CenterVertically) { // name + optional 18+ badge
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false)) // name
+                    if (item.isAlcoholic) AlcoholBadge() // small "18+" chip for drinks with alcohol
+                } // end of Row
                 Text( // description or "sorry" line
-                    if (item.available) item.description else "Finished for now — sorry!", // which text
+                    if (item.available) item.cleanDescription else "Finished for now — sorry!", // which text (without the "Alcoholic (18+)" prefix)
                     style = MaterialTheme.typography.bodySmall, // small
                     color = Kiosk.Muted, // grey
                 ) // end of Text
