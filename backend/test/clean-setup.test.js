@@ -8,6 +8,7 @@ const { spawnSync } = require('child_process'); // run the setup command like a 
 const bcrypt = require('bcryptjs'); // check the stored hash
 const { resetDb, pool } = require('./helpers'); // our test tools (these point at the TEST database)
 const { passwordProblem, applyKeys } = require('../scripts/db-setup-clean'); // the password rule and key handling, tested directly
+const { safeDbName } = require('../scripts/db-connect'); // the database-name check
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'db-setup-clean.js'); // the command we're testing
 const GOOD = { ADMIN_NAME: 'Mrs. Adaeze Nwosu', ADMIN_EMAIL: 'Adaeze@Example.com', ADMIN_PASSWORD: 'Jollof2026Party' }; // a real-looking admin
@@ -47,6 +48,36 @@ test('password typing: one * per key, Backspace (Windows and Mac/Linux) rubs out
   applyKeys(st2, 'ab\u0003'); // Ctrl+C
   assert.equal(st2.cancelled, true); // cancelled
   assert.equal(applyKeys({ chars: [], done: false, cancelled: false }, '\b'), ''); // Backspace on empty does nothing
+}); // end of test
+
+const FRESH = 'event_kiosk_fresh_test'; // a database name that doesn't exist yet (like a brand-new MySQL install)
+
+test('database names: only letters, numbers and _ are allowed', () => { // blocks SQL tricks in DB_NAME
+  assert.equal(safeDbName('event_kiosk'), 'event_kiosk'); // normal name is fine
+  for (const bad of ['', 'event-kiosk', 'kiosk; DROP DATABASE mysql', 'a`b', 'x'.repeat(65), undefined]) { // dashes, SQL, backticks, too long, missing
+    assert.throws(() => safeDbName(bad), /not allowed/, String(bad)); // all refused
+  } // end of loop
+}); // end of test
+
+test('a bad DB_NAME is refused before anything is touched', async () => { // the scripts use the check
+  const r = runClean({ ...GOOD, DB_NAME: 'kiosk;DROP' }, ['--force']); // a dangerous name
+  assert.notEqual(r.code, 0); // fails
+  assert.match(r.out, /not allowed/); // with a clear reason
+}); // end of test
+
+test('a missing database is created automatically (no more "Unknown database"), and the wipe check still works', async () => { // brand-new install
+  await pool.query(`DROP DATABASE IF EXISTS \`${FRESH}\``); // make sure it doesn't exist
+  const r = runClean({ ...GOOD, DB_NAME: FRESH }); // set up, no --force needed
+  assert.equal(r.code, 0, r.out); // success
+  const [[db]] = await pool.query('SELECT DEFAULT_CHARACTER_SET_NAME AS cs, DEFAULT_COLLATION_NAME AS co FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', [FRESH]); // look it up
+  assert.equal(db.cs, 'utf8mb4'); // full Unicode (emoji and all)
+  assert.equal(db.co, 'utf8mb4_unicode_ci'); // the collation we asked for
+  const [[{ n }]] = await pool.query(`SELECT COUNT(*) AS n FROM \`${FRESH}\`.staff WHERE role = 'admin'`); // the admin is in the new database
+  assert.equal(Number(n), 1); // exactly one
+  const again = runClean({ ...GOOD, DB_NAME: FRESH }); // run again: now it has data
+  assert.notEqual(again.code, 0); // refused
+  assert.match(again.out, /already has 1 rows/); // because of the admin row
+  await pool.query(`DROP DATABASE \`${FRESH}\``); // tidy up
 }); // end of test
 
 test('refuses to wipe a database that already has data (without --force)', async () => { // safety first

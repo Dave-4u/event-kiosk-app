@@ -40,6 +40,21 @@ test, and all of them pass (see "Test results" at the bottom).
   `' OR 1=1 --` is treated as plain text, never as a command. Running several statements at once is switched off.
 - Tests try SQL injection in the login, the invite code, filters, IDs and stored names, and the database stays untouched.
 
+## The database connection (MySQL 8 and TLS)
+
+- MySQL 8 normally logs in with `caching_sha2_password`. On an unencrypted connection, the driver may have to ask the
+  server for its **public key** to send the password. The catch: if someone could sit between the app and the database,
+  they could hand over a fake key and learn the database password. That's why the driver blocks it unless you allow it.
+- **Our choice:** allow it automatically **only when the database is on the same computer** (`localhost`, `127.0.0.1`, `::1`).
+  That traffic never leaves the machine, so nobody can sit in the middle. For any other host it stays **off**.
+- **For a database on another computer, use TLS:** `DB_SSL=true`. The connection is encrypted and the server's certificate
+  is checked (a fake one is refused). With TLS the public-key question goes away. Use `DB_SSL_CA` for your own certificate.
+- You can override the default with `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true/false`. Turning it on for a remote database without
+  TLS works, but it means trusting the network. Avoid it.
+- The setup commands create the database if it's missing. The name from `DB_NAME` must be letters, numbers and `_` only,
+  so it can't be used to sneak in SQL.
+- The `mysql_native_password` workaround in the README is older and weaker. Use it only if you must.
+
 ## Everything else
 
 - **Input checking (zod):** every request body, filter and ID is checked for type and length, and unknown fields are dropped.
@@ -65,7 +80,7 @@ test, and all of them pass (see "Test results" at the bottom).
 
 ## Test results (1 Dec 2026)
 
-`backend/test/security.test.js`: **14 of 14 passed**, as part of **44 of 44** backend tests.
+`backend/test/security.test.js`: **14 of 14 passed**, as part of **51 of 51** backend tests.
 
 | Test | Result |
 |---|---|

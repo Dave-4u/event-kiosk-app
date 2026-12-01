@@ -6,7 +6,7 @@
 const fs = require('fs'); // read the schema file
 const path = require('path'); // build file paths that work on Windows and Linux
 const readline = require('readline'); // ask questions in the terminal
-const mysql = require('mysql2/promise'); // MySQL driver
+const { connectAndCreateDb } = require('./db-connect'); // connects and creates the database if missing
 const { z } = require('zod'); // checks the admin details are sensible
 const config = require('../src/config'); // settings (DB_* values from .env)
 const { hashPassword } = require('../src/auth'); // the same bcrypt hashing the server uses (cost 12+)
@@ -113,7 +113,7 @@ async function countRows(conn) { // counts rows in our tables, to see if the dat
 async function run(argv = process.argv.slice(2)) { // the main job
   const force = argv.includes('--force'); // did they say "yes, wipe it"?
   const admin = await getAdmin(); // get and check the admin first, so a bad password changes nothing
-  const conn = await mysql.createConnection({ ...config.db, multipleStatements: true }); // our schema file has many statements
+  const conn = await connectAndCreateDb(config.db); // connect, create the database if missing (an empty new one is harmless), and use it
   try { // always close the connection at the end
     const rows = await countRows(conn); // is there data already?
     if (rows > 0 && !force) { // there is, and they didn't say --force

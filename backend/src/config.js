@@ -1,6 +1,7 @@
 // config.js — every setting the server needs, read from environment variables (the .env file).
 
 const crypto = require('crypto'); // Node's built-in toolbox for random numbers and secure maths
+const fs = require('fs'); // reads the TLS certificate file, if one is given
 require('dotenv').config({ quiet: true }); // loads the values from the .env file into process.env
 
 const isProduction = process.env.NODE_ENV === 'production'; // true when the server runs "for real"
@@ -17,6 +18,37 @@ if (jwtSecret.length < 32) { // a short secret is easy to guess, so we treat it 
 // turns "a.com, b.com" into ["a.com", "b.com"]; an empty value means "no browser sites allowed"
 const corsOrigins = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean); // split by commas, trim spaces, drop empties
 
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1']; // names that mean "this same computer"
+
+function readFlag(env, name, fallback) { // reads a yes/no setting such as DB_SSL=true
+  const raw = String(env[name] ?? '').trim().toLowerCase(); // the value as lower-case text ('' if not set)
+  if (raw === '') return fallback; // not set: use the default
+  if (['true', '1', 'yes', 'on'].includes(raw)) return true; // all the ways of saying yes
+  if (['false', '0', 'no', 'off'].includes(raw)) return false; // all the ways of saying no
+  throw new Error(`${name} must be true or false (got "${env[name]}").`); // anything else is a typo, so stop and say so
+} // end of readFlag
+
+function buildDbConfig(env) { // works out how to connect to MySQL from the .env values
+  const host = env.DB_HOST || '127.0.0.1'; // the database computer (this one by default)
+  const isLocal = LOCAL_HOSTS.includes(host.trim().toLowerCase()); // is the database on this same computer?
+  const useSsl = readFlag(env, 'DB_SSL', false); // encrypt the connection with TLS? (off unless asked)
+  const db = { // the settings handed to the MySQL driver
+    host, // where the database is
+    port: Number(env.DB_PORT || 3306), // MySQL's normal port
+    user: env.DB_USER || 'kiosk', // the database username
+    password: env.DB_PASSWORD || '', // the database password (only ever comes from .env)
+    database: env.DB_NAME || 'event_kiosk', // the database name
+    // MySQL 8 logins (caching_sha2_password) may need the server's public key to send the password safely.
+    // Fetching it over a plain connection is only safe-ish on this same computer, so the default is "yes" only for localhost.
+    allowPublicKeyRetrieval: readFlag(env, 'DB_ALLOW_PUBLIC_KEY_RETRIEVAL', isLocal), // the .env value wins, otherwise yes only when local
+  }; // end of db
+  if (useSsl) { // TLS was asked for
+    db.ssl = { rejectUnauthorized: true }; // encrypt, and check the server's certificate is genuine
+    if (env.DB_SSL_CA) db.ssl.ca = fs.readFileSync(env.DB_SSL_CA, 'utf8'); // trust this certificate file too (for your own MySQL certificates)
+  } // end of TLS setup
+  return db; // ready for mysql2
+} // end of buildDbConfig
+
 module.exports = { // share these settings with the rest of the server
   isProduction, // so the error handler knows whether to hide details
   port: Number(process.env.PORT || 4000), // which port the server listens on (4000 if not set)
@@ -30,11 +62,6 @@ module.exports = { // share these settings with the rest of the server
     loginMax: Number(process.env.RATE_LIMIT_LOGIN_MAX || 10), // max staff/admin login attempts per IP per window
     codeMax: Number(process.env.RATE_LIMIT_CODE_MAX || 20), // max invite-code attempts per IP per window
   }, // end of rateLimit
-  db: { // how to reach MySQL
-    host: process.env.DB_HOST || '127.0.0.1', // the database computer (this one by default)
-    port: Number(process.env.DB_PORT || 3306), // MySQL's normal port
-    user: process.env.DB_USER || 'kiosk', // the database username
-    password: process.env.DB_PASSWORD || '', // the database password (only ever comes from .env)
-    database: process.env.DB_NAME || 'event_kiosk', // the database name
-  }, // end of db
+  buildDbConfig, // shared so tests can check the database options
+  db: buildDbConfig(process.env), // how to reach MySQL (worked out by buildDbConfig above)
 }; // end of the settings object

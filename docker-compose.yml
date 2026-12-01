@@ -30,6 +30,7 @@ services: # the programs to start
       DB_USER: kiosk # same user as above
       DB_PASSWORD: change-me-kiosk # same password as above
       DB_NAME: event_kiosk # same database as above
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true" # MySQL 8 login needs the server's key; safe-ish here because "db" is on Docker's private network on this computer
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (48+ random characters) before running} # must come from your shell; refuses to start without it
     ports: # open to this computer and your Wi-Fi
       - "4000:4000" # the API port

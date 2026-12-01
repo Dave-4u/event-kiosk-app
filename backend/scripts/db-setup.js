@@ -1,13 +1,13 @@
 // db-setup.js — creates the tables and loads the demo data:  npm run db:setup
-// (It uses the DB_* values from .env. The database itself must already exist.)
+// (It uses the DB_* values from .env. If the database doesn't exist yet, it is created.)
 
 const fs = require('fs'); // read files
 const path = require('path'); // build file paths that work on Windows and Linux
-const mysql = require('mysql2/promise'); // MySQL driver
+const { connectAndCreateDb } = require('./db-connect'); // connects and creates the database if missing
 const config = require('../src/config'); // settings
 
 async function run() { // the main job
-  const conn = await mysql.createConnection({ ...config.db, multipleStatements: true }); // our own SQL files have many statements, so allow it here only
+  const conn = await connectAndCreateDb(config.db); // connect, create the database if missing, and use it
   const dir = path.join(__dirname, '..', '..', 'database'); // the /database folder
   await conn.query(fs.readFileSync(path.join(dir, 'schema.sql'), 'utf8')); // create the tables (drops old ones first!)
   if (!process.argv.includes('--no-seed')) { // unless told not to

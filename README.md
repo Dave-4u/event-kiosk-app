@@ -111,6 +111,40 @@ These steps work on Windows (use **Command Prompt** or **PowerShell**). Mac and 
   and gives you 5 seconds to press **Ctrl+C** to cancel.
 - `npm run db:setup` (no `:clean`) still loads the demo data. **Don't run it on your real database.** It wipes the tables.
 
+## Troubleshooting the database
+
+**"Server requested authentication using caching_sha2_password, which needs the server's RSA public key..."**
+MySQL 8 wants to send your password using its public key, and the driver won't fetch that key over an unencrypted
+connection unless you allow it. When `DB_HOST` is `localhost` or `127.0.0.1`, the app now allows it automatically,
+so update to the latest code and try again. Still stuck, or is your database on another computer? Pick one:
+- Database on the **same computer**: put `DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true` in `.env`.
+- Database on **another computer**: use TLS. Put `DB_SSL=true` in `.env`, and if MySQL uses its own self-made certificate,
+  also put `DB_SSL_CA=C:\path\to\ca.pem` (MySQL keeps `ca.pem` in its data folder,
+  e.g. `C:\ProgramData\MySQL\MySQL Server 8.0\Data\ca.pem`).
+- Old-style workaround (only if nothing else works): switch that MySQL user to the older login method. Run this in MySQL
+  Workbench or the MySQL command line:
+  ```sql
+  ALTER USER 'kiosk'@'localhost' IDENTIFIED WITH mysql_native_password BY 'your-password';
+  ```
+  This method is older and weaker, and MySQL 8.4+ turns it off, so prefer the options above.
+
+**"Access denied for user 'kiosk'@'localhost'"**
+`.env` says `DB_USER=kiosk`, but that MySQL user doesn't exist yet (or its password is different). Either:
+- use your MySQL root account: set `DB_USER=root` and `DB_PASSWORD=` your root password (fine on your own PC), **or**
+- better for a real event, create a dedicated user that can only touch this app's database. Sign in to MySQL as root
+  (MySQL Workbench, or `mysql -u root -p` in the terminal) and run:
+  ```sql
+  CREATE DATABASE IF NOT EXISTS event_kiosk;
+  CREATE USER 'kiosk'@'localhost' IDENTIFIED BY 'pick-a-strong-password';
+  GRANT ALL PRIVILEGES ON event_kiosk.* TO 'kiosk'@'localhost';
+  FLUSH PRIVILEGES;
+  ```
+  Then put `DB_USER=kiosk` and `DB_PASSWORD=pick-a-strong-password` in `.env`.
+
+**"Unknown database 'event_kiosk'"**: update to the latest code. `npm run db:setup` and `npm run db:setup:clean` now create
+the database for you if it's missing. (`DB_NAME` may only use letters, numbers and `_`.) Your MySQL user needs permission
+to create it. root has it, and so does the `kiosk` user made with the SQL above.
+
 ## Demo logins
 
 | Who | Sign in with |
@@ -146,7 +180,7 @@ All of these were run on a Linux build machine on 1 Dec 2026, against a real Mar
 
 | What | Command | Result |
 |---|---|---|
-| Server API tests | `cd backend && npm test` | **44 passed, 0 failed** (19 API, 7 clean-setup, 4 live-update, 14 security) |
+| Server API tests | `cd backend && npm test` | **51 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
 | App unit + UI tests | `./gradlew testDebugUnitTest` | **15 passed, 0 failed** |
 | App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |
@@ -161,7 +195,7 @@ and the guest's screen changes to "On its way to you" and then "Enjoy your meal!
 - It was never run on a real phone or the Android emulator. The build machine can't run a virtual phone
   (its kernel crashed when we tried). Please give it a spin on a real device.
 - `docker-compose.yml` was never run (no Docker on the build machine).
-- Tests ran on MariaDB 11.8, not MySQL 8 itself. They're compatible for everything this app uses, but it isn't proven.
+- The backend tests and both setup commands were also run on real MySQL 8.0.46 (Linux). MySQL on Windows itself wasn't tested.
 - The APK is a debug build. It isn't signed for the Play Store.
 
 ## About the comments
