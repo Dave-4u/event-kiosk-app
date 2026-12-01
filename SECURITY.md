@@ -65,7 +65,7 @@ test, and all of them pass (see "Test results" at the bottom).
 
 ## Test results (1 Dec 2026)
 
-`backend/test/security.test.js`: **14 of 14 passed**, as part of **43 of 43** backend tests.
+`backend/test/security.test.js`: **14 of 14 passed**, as part of **44 of 44** backend tests.
 
 | Test | Result |
 |---|---|

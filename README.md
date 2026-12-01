@@ -92,7 +92,7 @@ These steps work on Windows (use **Command Prompt** or **PowerShell**). Mac and 
    ```
 3. In Notepad, fill in `DB_PASSWORD` and a long random `JWT_SECRET`, and set `NODE_ENV=production`.
    You can also fill in `ADMIN_NAME`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`. If you leave them empty, you'll be asked in the
-   terminal, and the password won't show on screen while you type. Save and close.
+   terminal. While you type the password you'll see a `*` for each key, never the password itself. Save and close.
 4. **Install and set up:**
    ```
    npm install
@@ -146,7 +146,7 @@ All of these were run on a Linux build machine on 1 Dec 2026, against a real Mar
 
 | What | Command | Result |
 |---|---|---|
-| Server API tests | `cd backend && npm test` | **43 passed, 0 failed** (19 API, 6 clean-setup, 4 live-update, 14 security) |
+| Server API tests | `cd backend && npm test` | **44 passed, 0 failed** (19 API, 7 clean-setup, 4 live-update, 14 security) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
 | App unit + UI tests | `./gradlew testDebugUnitTest` | **15 passed, 0 failed** |
 | App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |

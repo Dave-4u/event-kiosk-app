@@ -7,7 +7,7 @@ const path = require('path'); // build file paths
 const { spawnSync } = require('child_process'); // run the setup command like a person would
 const bcrypt = require('bcryptjs'); // check the stored hash
 const { resetDb, pool } = require('./helpers'); // our test tools (these point at the TEST database)
-const { passwordProblem } = require('../scripts/db-setup-clean'); // the password rule, tested directly
+const { passwordProblem, applyKeys } = require('../scripts/db-setup-clean'); // the password rule and key handling, tested directly
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'db-setup-clean.js'); // the command we're testing
 const GOOD = { ADMIN_NAME: 'Mrs. Adaeze Nwosu', ADMIN_EMAIL: 'Adaeze@Example.com', ADMIN_PASSWORD: 'Jollof2026Party' }; // a real-looking admin
@@ -31,6 +31,22 @@ test('password rule: 10+ characters with letters and numbers', () => { // the ru
   assert.match(passwordProblem('Short1'), /at least 10/); // too short
   assert.match(passwordProblem('onlyletterslong'), /number/); // no numbers
   assert.match(passwordProblem('1234567890123'), /letter/); // no letters
+}); // end of test
+
+test('password typing: one * per key, Backspace (Windows and Mac/Linux) rubs out, Enter finishes', () => { // the hidden prompt's key handling
+  const st = { chars: [], done: false, cancelled: false }; // nothing typed yet
+  assert.equal(applyKeys(st, 'abc'), '***'); // three keys, three stars
+  assert.equal(applyKeys(st, '\b'), '\b \b'); // Windows Backspace removes one star
+  assert.equal(applyKeys(st, '\u007f'), '\b \b'); // Mac/Linux Backspace too
+  assert.equal(applyKeys(st, '\u001b[A'), ''); // arrow keys are ignored
+  assert.equal(applyKeys(st, 'Z9\t'), '**'); // Tab is ignored
+  assert.equal(applyKeys(st, '\r'), ''); // Enter (Windows sends \r)
+  assert.equal(st.done, true); // finished
+  assert.equal(st.chars.join(''), 'aZ9'); // the real password, never shown
+  const st2 = { chars: [], done: false, cancelled: false }; // a second try
+  applyKeys(st2, 'ab\u0003'); // Ctrl+C
+  assert.equal(st2.cancelled, true); // cancelled
+  assert.equal(applyKeys({ chars: [], done: false, cancelled: false }, '\b'), ''); // Backspace on empty does nothing
 }); // end of test
 
 test('refuses to wipe a database that already has data (without --force)', async () => { // safety first
