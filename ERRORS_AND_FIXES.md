@@ -55,6 +55,8 @@ It's here so you can learn from it, and so nobody has to fight the same thing tw
 | 35 | The "open the same invite link again" test expected 1 server call but saw 3. | We snapped the request count before the first sign-in's menu and orders calls had finished, then those two arrived during the second check. | Wait until all three first-sign-in calls have finished, then check that a second tap of the same link adds none. |
 | 36 | An early parse of invite links treated `?code=` as an invite on *any* host, including `eventkiosk://other?code=...`. | The query-string was read first, before we checked that the link was one of ours. | We only read a code from `eventkiosk://invite...` or from `http(s)://.../invite/` and `/i/`. Other links are ignored. |
 
+| 37 | Dave asked for the QR code to be taken off the invite card ("no qr remember"). | The QR was only ever on the shared picture (the web page never had one). He still wants the https link and the eventkiosk:// backup in the share message. | Removed the QR drawing, the "Scan or open…" line, and the zxing library. Re-laid the card so the code chip and a short "Open the link in the message…" hint sit with even spacing and no empty gap. Tests and the sample PNG were updated. |
+
 **End state (share invites):** backend 79/79 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 30/30, end-to-end 6/6 (24 screenshots), lint clean, `npm audit` 0 vulnerabilities.
 
 **End state (v1.1):** backend 68/68 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 19/19, end-to-end 5/5 (23 screenshots), lint clean,

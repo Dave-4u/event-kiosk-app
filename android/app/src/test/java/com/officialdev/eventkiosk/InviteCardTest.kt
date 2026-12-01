@@ -30,11 +30,9 @@ class InviteCardTest { // start of the class
         event = Event(1, "Johnson Wedding", "Eko Hotel, Victoria Island", "2026-12-12"), // her event
     ) // end of ada
     private val event = ada.event!! // the event, for the card
-    private val link = "https://waneta-baddish-bebe.ngrok-free.dev/invite/RVPB-XQMT" // the QR points at this
-
     @Test fun renderMakesAFullColourCardAndSavesASample() { // the picture
         val ctx = ApplicationProvider.getApplicationContext<Application>() // the app (for fonts)
-        val bmp = InviteCard.render(ctx, ada, event, link) // paint the card
+        val bmp = InviteCard.render(ctx, ada, event) // paint the card
         assertEquals(InviteCard.WIDTH, bmp.width) // the agreed width
         assertEquals(InviteCard.HEIGHT, bmp.height) // the agreed height
         val colours = HashSet<Int>() // distinct pixel colours

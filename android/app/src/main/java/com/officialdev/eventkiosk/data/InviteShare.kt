@@ -13,8 +13,7 @@ object InviteShare { // start of InviteShare
     /** Draws the card and saves it under the app's cache folder. The file is overwritten if it already exists. */
     fun writeCard(context: Context, guest: Guest, event: Event, serverUrl: String): File { // start of writeCard
         val code = guest.inviteCode // the invite code (also used in the file name)
-        val link = InviteLink.httpsUrl(serverUrl, code) // the public page / deep link the QR will point at
-        val bmp = InviteCard.render(context, guest, event, link) // paint the card
+        val bmp = InviteCard.render(context, guest, event) // paint the card (the links travel in the message, not on the picture)
         val dir = File(context.cacheDir, "invites").also { it.mkdirs() } // a private folder for these pictures
         val file = File(dir, "invite-$code.png") // one file per code
         file.outputStream().use { out -> bmp.compress(BitmapPng, 100, out) } // write a lossless PNG
@@ -52,5 +51,5 @@ object InviteShare { // start of InviteShare
         context.startActivity(chooser) // open the share sheet
     } // end of share
 
-    private val BitmapPng = android.graphics.Bitmap.CompressFormat.PNG // PNG, so the QR stays sharp
+    private val BitmapPng = android.graphics.Bitmap.CompressFormat.PNG // PNG, so the card stays sharp when shared
 } // end of InviteShare

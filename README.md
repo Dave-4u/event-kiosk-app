@@ -165,7 +165,7 @@ goes through you. (We can change this later if your client's team grows, for exa
 
 After you add a guest in **Guests & codes**, tap **Share invite** next to their name. The phone opens the usual
 share menu (WhatsApp, Messages, Drive…). It sends a picture of their invite card (event, date, venue, their name,
-table and seat, the invite code, and a QR of the link) plus a short message with the link.
+table and seat, and the invite code) plus a short message with the https link and an eventkiosk:// backup.
 
 When the guest opens the link:
 - If Event Kiosk is already on their phone, it opens, signs them in with their code, and shows **Your Seat**.

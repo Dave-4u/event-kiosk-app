@@ -73,7 +73,6 @@ dependencies { // libraries the app uses
     debugImplementation("androidx.compose.ui:ui-test-manifest") // lets UI tests open a blank screen (debug only)
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0") // talks to the server over HTTP
-    implementation("com.google.zxing:core:3.5.3") // draws the QR code on the invite card (encode only, no camera)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3") // JSON reading/writing
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0") // background work without freezing the screen
     implementation("io.socket:socket.io-client:2.1.1") { // live updates from the server

@@ -10,20 +10,17 @@ import android.text.Layout // how wrapped text is aligned
 import android.text.StaticLayout // wraps a long event name onto more than one line
 import android.text.TextPaint // a Paint that StaticLayout can use
 import androidx.core.content.res.ResourcesCompat // loads a font from res/font
-import com.google.zxing.BarcodeFormat // "this is a QR code"
-import com.google.zxing.EncodeHintType // QR options (margin, quality)
-import com.google.zxing.qrcode.QRCodeWriter // makes the QR pattern
-import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel // how much damage a QR can take
 import com.officialdev.eventkiosk.R // our fonts
 
 /**
  * Draws a warm invite card picture (cream, orange, Inter) that can be shared on WhatsApp.
  * It is drawn with Canvas, not Compose, so we can save it as a PNG without putting it on a screen first.
+ * There is no QR code on the card: the share message carries the https link and the eventkiosk:// backup.
  */
 object InviteCard { // the painter
 
     const val WIDTH = 1080 // a size that looks sharp in WhatsApp (portrait)
-    const val HEIGHT = 1860 // tall enough for the name, seat, code, QR and a little air at the bottom
+    const val HEIGHT = 1320 // fits the name, seat, code and a short hint, without a tall empty gap
 
     private const val CREAM = 0xFFFFF8F0.toInt() // page background, same as the app
     private const val ORANGE = 0xFFE8590C.toInt() // buttons and highlights
@@ -33,8 +30,8 @@ object InviteCard { // the painter
     private const val SOFT = 0xFFFDE6D8.toInt() // the code chip
     private const val LINE = 0xFFF0E4D8.toInt() // a warm thin border
 
-    /** Paints the card and returns the finished picture. [link] is what the QR code points at (the https invite page). */
-    fun render(context: Context, guest: Guest, event: Event, link: String): Bitmap { // start of render
+    /** Paints the card and returns the finished picture. */
+    fun render(context: Context, guest: Guest, event: Event): Bitmap { // start of render
         val bmp = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888) // an empty picture
         val c = Canvas(bmp) // we draw on this
         val regular = font(context, R.font.inter_regular, Typeface.NORMAL) // body text
@@ -43,31 +40,32 @@ object InviteCard { // the painter
         val bold = font(context, R.font.inter_bold, Typeface.BOLD) // the guest's name
         c.drawColor(CREAM) // fill the whole picture with cream
         val banner = paint(ORANGE) // the orange top bar
-        c.drawRoundRect(RectF(0f, -40f, WIDTH.toFloat(), 220f), 0f, 0f, banner) // a solid orange header (the top is square)
+        c.drawRoundRect(RectF(0f, -40f, WIDTH.toFloat(), 200f), 0f, 0f, banner) // a solid orange header (the top is square)
         val brand = text(WHITE, 36f, semibold) // "Event Kiosk" in white
-        c.drawText("Event Kiosk", 80f, 130f, brand) // left of the header
+        c.drawText("Event Kiosk", 80f, 120f, brand) // left of the header
         val invited = text(ORANGE, 36f, medium) // a small orange line
-        c.drawText("You're invited", 80f, 310f, invited) // just under the header
+        c.drawText("You're invited", 80f, 280f, invited) // just under the header
         val namePaint = text(INK, 72f, bold) // the guest's name, big
         val name = guest.name.trim().ifBlank { "Guest" } // a fallback, just in case
-        val nameY = drawCentered(c, name, 360f, WIDTH - 160, namePaint) // may wrap if the name is long
+        val nameY = drawCentered(c, name, 330f, WIDTH - 160, namePaint) // may wrap if the name is long
         val card = paint(WHITE) // the white inner card
         val stroke = paint(LINE).apply { style = Paint.Style.STROKE; strokeWidth = 4f } // its warm border
-        val cardRect = RectF(60f, nameY + 40f, WIDTH - 60f, HEIGHT - 80f) // leaves a cream margin
+        val cardTop = nameY + 36f // a little cream between the name and the card
+        val cardRect = RectF(60f, cardTop, WIDTH - 60f, HEIGHT - 56f) // even cream margin at the sides and bottom
         c.drawRoundRect(cardRect, 48f, 48f, card) // white fill
         c.drawRoundRect(cardRect, 48f, 48f, stroke) // border
-        var y = cardRect.top + 70f // we write down the card from here
+        var y = cardRect.top + 64f // we write down the card from here
         val eventPaint = text(INK, 48f, semibold) // the event title
         y = drawCentered(c, event.name, y, WIDTH - 200, eventPaint) + 16f // event name, wrapped if long
         val date = InviteLink.prettyDate(event.date) // "Saturday, 12 December 2026"
         if (date.isNotBlank()) { // some events might not have a date
             c.drawText(date, WIDTH / 2f, y + 50f, text(MUTED, 32f, regular).centered()) // the day, centred
-            y += 90f // move down
+            y += 86f // move down
         } // end of date
         if (event.venue.isNotBlank()) { // venue, if we have one
-            y = drawCentered(c, event.venue, y, WIDTH - 200, text(MUTED, 30f, regular)) + 10f // the place (centred by StaticLayout)
+            y = drawCentered(c, event.venue, y, WIDTH - 200, text(MUTED, 30f, regular)) + 8f // the place
         } // end of venue
-        y += 24f // a little air
+        y += 28f // a little air before the seat boxes
         val boxW = 260f // width of a Table / Seat box
         val boxH = 150f // height of those boxes
         val gap = 36f // space between the two boxes
@@ -80,12 +78,8 @@ object InviteCard { // the painter
         c.drawRoundRect(codeRect, 28f, 28f, codeBg) // paint it
         c.drawText("YOUR INVITE CODE", WIDTH / 2f, y + 55f, text(MUTED, 22f, medium).centered()) // the small label
         c.drawText(guest.inviteCode, WIDTH / 2f, y + 115f, text(ORANGE, 52f, bold).centered()) // RVPB-XQMT
-        y = codeRect.bottom + 36f // under the chip
-        val qrSize = 300 // the QR is 300 x 300 pixels
-        val qr = qrBitmap(link, qrSize, INK, WHITE) // dark on white, pointing at the https page
-        c.drawBitmap(qr, (WIDTH - qrSize) / 2f, y, null) // centred
-        y += qrSize + 48f // under the QR
-        c.drawText("Scan or open the link to go straight to your seat", WIDTH / 2f, y, text(MUTED, 26f, regular).centered()) // a quiet hint
+        y = codeRect.bottom + 52f // under the chip, room for the hint
+        c.drawText("Open the link in the message to go straight to your seat", WIDTH / 2f, y, text(MUTED, 26f, regular).centered()) // the link lives in the share text, not as a QR
         return bmp // the finished card
     } // end of render
 
@@ -123,24 +117,6 @@ object InviteCard { // the painter
         c.restore() // put the canvas back
         return y + layout.height // just under the last line
     } // end of drawCentered
-
-    private fun qrBitmap(text: String, size: Int, dark: Int, light: Int): Bitmap { // a QR picture of the invite link
-        val hints = mapOf( // QR options
-            EncodeHintType.MARGIN to 1, // a thin white border, so it still scans on a cream card
-            EncodeHintType.CHARACTER_SET to "UTF-8", // the link is plain ASCII, but this is the safe default
-            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, // can take a little wear from compression
-        ) // end of hints
-        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints) // the pattern
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888) // an empty picture
-        val pixels = IntArray(size * size) // one colour per pixel
-        for (y in 0 until size) { // each row
-            for (x in 0 until size) { // each column
-                pixels[y * size + x] = if (matrix.get(x, y)) dark else light // black-ish or white
-            } // end of x
-        } // end of y
-        bmp.setPixels(pixels, 0, size, 0, 0, size, size) // paint them all at once
-        return bmp // the QR
-    } // end of qrBitmap
 
     private fun font(context: Context, id: Int, fallbackStyle: Int): Typeface = // load Inter, or a system font if that fails (tests)
         ResourcesCompat.getFont(context, id) ?: Typeface.create(Typeface.SANS_SERIF, fallbackStyle) // Inter, or sans-serif
