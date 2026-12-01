@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing from this app is backed up to the cloud or copied to a new phone (sign-ins are per event). -->
+<data-extraction-rules>
+    <!-- Google cloud backups: -->
+    <cloud-backup>
+        <!-- leave out all saved settings and sign-ins -->
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <!-- Copying to a new phone: -->
+    <device-transfer>
+        <!-- leave out all saved settings and sign-ins -->
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

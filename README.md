@@ -1,0 +1,141 @@
+# Event Kiosk 🍛
+
+A little ordering app for weddings, birthdays and dinners. Guests type the invite code from their card,
+see where they're sitting, order food and drinks, and watch their order move from **Received** → **Being handled** → **Resolved**
+without ever pressing refresh. Catering staff get the orders on their phones the moment they're placed.
+Admins look after events, guests, the menu and the staff list.
+
+| Guest | Staff | Admin |
+|---|---|---|
+| ![](docs/screenshots/03-menu.png) | ![](docs/screenshots/09-live-orders.png) | ![](docs/screenshots/12-admin-dashboard.png) |
+
+More screens are in [`docs/screenshots/`](docs/screenshots/). These were taken by the automated tests
+while the app was talking to a real server and database.
+
+## What's in here
+
+| Folder | What it is |
+|---|---|
+| `android/` | The phone app (Kotlin + Jetpack Compose). Cream, orange and charcoal, Inter font, 360×800 layout, same as the Figma design. |
+| `backend/` | The server (Node.js + Express + Socket.IO). It keeps the orders and sends live updates. |
+| `database/` | `schema.sql` creates the tables. `seed.sql` adds demo data (Johnson Wedding at Eko Hotel, Jollof, Chapman, Small Chops…). |
+| `scripts/` | `e2e-android.sh` runs the full app-plus-server tests. |
+| `docker-compose.yml` | Optional: starts MySQL and the server with one command. (Not tested, see below.) |
+| `SECURITY.md` | How the app protects logins and data, in plain words. |
+| `ERRORS_AND_FIXES.md` | Every problem we hit while building this, and how it was fixed. |
+
+## Getting it running
+
+You need **Node.js 20+**, **MySQL 8** (or MariaDB 10.6+), and **Android Studio** for the app.
+
+### 1. The database
+
+Make a database and a user (change the password to your own):
+
+```sql
+CREATE DATABASE event_kiosk;
+CREATE USER 'kiosk'@'localhost' IDENTIFIED BY 'pick-a-password';
+GRANT ALL ON event_kiosk.* TO 'kiosk'@'localhost';
+```
+
+### 2. The server
+
+```bash
+cd backend
+cp .env.example .env          # then open .env and fill in DB_PASSWORD
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # paste the result into JWT_SECRET
+npm install
+npm run db:setup              # creates the tables and adds the demo data
+npm start                     # → "Event Kiosk API listening on port 4000"
+```
+
+Want an empty database with no demo data? Use `npm run db:setup -- --no-seed`.
+Check it's alive: open `http://localhost:4000/api/health` in a browser.
+
+### 3. The app
+
+Open the `android/` folder in Android Studio and press **Run**. You can also build it from the terminal:
+
+```bash
+cd android
+./gradlew assembleDebug        # the APK ends up in app/build/outputs/apk/debug/
+```
+
+There's a ready-made APK on the [Releases page](../../releases) too.
+
+## Pointing the app at your server
+
+The app needs to know where the server is. Tap **Server settings** at the bottom of the first screen.
+
+- **Android emulator on the same computer:** use `http://10.0.2.2:4000`. This is the default.
+  (`10.0.2.2` is how the emulator says "the computer I'm running on".)
+- **A real phone:** put the phone and the computer on the **same Wi-Fi**. Find the computer's address
+  (Windows: `ipconfig`, Mac/Linux: `ip addr` or System Settings → Wi-Fi). It looks like `192.168.1.23`.
+  Then enter `http://192.168.1.23:4000`.
+  If it won't connect, your computer's firewall is probably blocking port 4000. Allow it.
+
+The app remembers the address, so you only do this once per phone.
+
+## Demo logins
+
+| Who | Sign in with |
+|---|---|
+| Guest: Ada Johnson (Table 4, Seat 3) | invite code `RVPB-XQMT` |
+| Guest: Emeka Obi (Table 4, Seat 4) | invite code `DSJE-8WM4` |
+| Guest: Funmi / Chidi (same wedding) | `W4CP-WQZZ` / `R7H2-DJHE` |
+| Guest: Zainab (Okafor 50th) | `7FRP-HXRQ` |
+| Staff: Kemi Okon | `staff@kiosk.test` / `Staff@Kiosk2026` |
+| Staff: Tunde | `tunde@kiosk.test` / `Staff@Kiosk2026` |
+| Admin | `admin@kiosk.test` / `Admin@Kiosk2026` |
+
+Codes don't care about capital letters. ⚠️ **These are demo passwords. Change them before a real event.**
+Admins can add new staff from the Staff screen (the face icon on the dashboard). New guests get a fresh random code.
+
+## How live updates work
+
+When the app signs in, it opens a **Socket.IO** connection to the server. Think of it as a phone line that stays open.
+The server checks the sign-in token before it lets anyone connect.
+
+- Staff and admins join a "staff" room. When a guest places an order, the server shouts `order:new` into that room,
+  and the order pops up on every staff phone right away.
+- Each guest has their own private room. When staff take or resolve an order, the server sends `order:updated`
+  only to that guest, so their status screen changes by itself.
+- When an admin switches a menu item off (say the water runs out), `menu:changed` greys it out on guests' menus.
+
+If the connection drops (bad Wi-Fi), the app reconnects on its own and reloads, so nothing is missed.
+The little green dot that says "Live" tells you it's connected.
+
+## Tests (what was actually run)
+
+All of these were run on a Linux build machine on 1 Dec 2026, against a real MariaDB database and a real running server:
+
+| What | Command | Result |
+|---|---|---|
+| Server API tests | `cd backend && npm test` | **37 passed, 0 failed** (19 API, 4 live-update, 14 security) |
+| Package security audit | `npm audit` | **0 vulnerabilities** |
+| App unit + UI tests | `./gradlew testDebugUnitTest` | **15 passed, 0 failed** |
+| App lint | `./gradlew lintDebug` | **0 errors, 0 warnings** |
+| App + real server, end to end | `scripts/e2e-android.sh` | **3 passed, 0 failed** (guest, staff, admin journeys; 17 screenshots) |
+| Build the APK | `./gradlew assembleDebug` | ✅ about 11.4 MB |
+
+The end-to-end tests drive the real app screens (on the computer, with Robolectric) while they talk to the real server.
+They check things like this: a guest orders 2 Jollof + 1 Chapman, staff take it from "another phone",
+and the guest's screen changes to "On its way to you" and then "Enjoy your meal! 🎉" with nobody tapping anything.
+
+**What was NOT tested:**
+- It was never run on a real phone or the Android emulator. The build machine can't run a virtual phone
+  (its kernel crashed when we tried). Please give it a spin on a real device.
+- `docker-compose.yml` was never run (no Docker on the build machine).
+- Tests ran on MariaDB 11.8, not MySQL 8 itself. They're compatible for everything this app uses, but it isn't proven.
+- The APK is a debug build. It isn't signed for the Play Store.
+
+## About the comments
+
+Every line of our own code (Kotlin, JavaScript, SQL, Gradle files, shell and Docker files, Android XML) has a plain-English
+comment, so you can learn from it. Files we didn't write don't have them: the Gradle wrapper (`gradlew`, `gradle/wrapper/`),
+`node_modules/`, `package-lock.json`, and the Inter font files.
+
+## Fonts
+
+The app uses [Inter](https://rsms.me/inter/) by Rasmus Andersson, under the SIL Open Font License
+(see `android/INTER_FONT_LICENSE.txt`).

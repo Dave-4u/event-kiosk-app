@@ -1,0 +1,5 @@
+<!-- Text used outside Compose. -->
+<resources>
+    <!-- the name under the icon -->
+    <string name="app_name">Event Kiosk</string>
+</resources>

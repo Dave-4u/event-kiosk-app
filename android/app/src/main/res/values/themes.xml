@@ -1,0 +1,14 @@
+<!-- The window style before Compose draws anything (stops a white flash on start). -->
+<resources>
+    <!-- a plain light theme with no title bar -->
+    <style name="Theme.EventKiosk" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- cream page behind everything -->
+        <item name="android:windowBackground">@color/cream</item>
+        <!-- cream bar at the top (clock, battery) -->
+        <item name="android:statusBarColor">@color/cream</item>
+        <!-- cream bar at the bottom (back/home) -->
+        <item name="android:navigationBarColor">@color/cream</item>
+        <!-- dark icons in the top bar so they show on cream -->
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

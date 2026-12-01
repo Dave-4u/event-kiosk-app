@@ -1,0 +1,7 @@
+<!-- Colours used outside Compose (window background, icon). Same as the Figma palette. -->
+<resources>
+    <!-- page background -->
+    <color name="cream">#FFF8F0</color>
+    <!-- accent / icon background -->
+    <color name="orange">#E8590C</color>
+</resources>

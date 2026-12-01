@@ -1,0 +1,21 @@
+# secrets
+.env
+*.env.local
+# node
+node_modules/
+npm-debug.log*
+# android / gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/captures/
+*.keystore
+*.jks
+# misc
+.DS_Store
+.buildlog.txt
+android/.kotlin/
+.kotlin/

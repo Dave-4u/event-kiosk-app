@@ -1,0 +1,126 @@
+package com.officialdev.eventkiosk.data // this file lives in the "data" part of the app
+
+import kotlinx.coroutines.Dispatchers // lets us move network work off the screen thread
+import kotlinx.coroutines.withContext // runs a block on another thread and waits for it
+import kotlinx.serialization.json.JsonArray // a JSON list
+import kotlinx.serialization.json.JsonElement // any JSON value
+import kotlinx.serialization.json.JsonObject // a JSON object { ... }
+import kotlinx.serialization.json.JsonPrimitive // a plain JSON value (text/number/true/false)
+import kotlinx.serialization.json.buildJsonObject // a quick way to make a JSON object
+import kotlinx.serialization.json.put // adds a field inside buildJsonObject
+import okhttp3.MediaType.Companion.toMediaType // turns "application/json" into a media type
+import okhttp3.OkHttpClient // the HTTP client that actually talks to the server
+import okhttp3.Request // one HTTP request
+import okhttp3.RequestBody.Companion.toRequestBody // turns text into a request body
+import java.io.IOException // the error you get when the network fails
+import java.util.concurrent.TimeUnit // seconds, milliseconds, etc.
+
+/** An error with a message that is safe to show to people. */
+class ApiException(message: String, val code: Int = 0) : Exception(message) // code = HTTP status (0 = no answer)
+
+/** Talks to the Node.js server over HTTP. One function per server address. */
+class Api( // start of the class
+    var baseUrl: String, // the server address, e.g. http://10.0.2.2:4000
+    private val client: OkHttpClient = defaultClient(), // the HTTP client (tests can pass their own)
+) { // start of the body
+    var token: String? = null // the login token; sent with every request once signed in
+
+    // ---------- sign in ----------
+    suspend fun guestLogin(code: String): GuestLogin = // guest signs in with the invite code
+        post("/api/auth/guest", buildJsonObject { put("code", code) }) // send { code }
+
+    suspend fun staffLogin(email: String, password: String): StaffLogin = // staff/admin sign in
+        post("/api/auth/login", buildJsonObject { put("email", email); put("password", password) }) // sent over the network only, never saved
+
+    // ---------- guest ----------
+    suspend fun me(): Guest = get("/api/guest/me") // my seat details
+    suspend fun guestMenu(): List<MenuItem> = get("/api/guest/menu") // my event's menu
+    suspend fun myOrders(): List<Order> = get("/api/guest/orders") // my orders
+    suspend fun myOrder(id: Int): Order = get("/api/guest/orders/$id") // one of my orders
+    suspend fun placeOrder(cart: Cart, note: String = ""): Order = post( // send the tray to the kitchen
+        "/api/guest/orders", // where
+        JsonObject( // the body
+            mapOf( // its fields
+                "note" to JsonPrimitive(note), // optional note
+                "items" to JsonArray(cart.toRequestItems().map { (id, qty) -> // every line in the tray
+                    buildJsonObject { put("menuItemId", id); put("qty", qty) } // { menuItemId, qty }
+                }), // end of items
+            ) // end of fields
+        ) // end of body
+    ) // end of placeOrder
+
+    // ---------- staff ----------
+    suspend fun staffOrders(status: OrderStatus? = null): List<Order> = // all orders, or one status
+        get("/api/staff/orders" + (status?.let { "?status=${it.apiValue}" } ?: "")) // add ?status= when asked
+    suspend fun staffOrder(id: Int): Order = get("/api/staff/orders/$id") // one order
+    suspend fun takeOrder(id: Int): Order = post("/api/staff/orders/$id/take", JsonObject(emptyMap())) // "I'm on it"
+    suspend fun resolveOrder(id: Int): Order = post("/api/staff/orders/$id/resolve", JsonObject(emptyMap())) // "Delivered"
+
+    // ---------- admin ----------
+    suspend fun stats(): Stats = get("/api/admin/stats") // dashboard numbers
+    suspend fun events(): List<Event> = get("/api/admin/events") // all events
+    suspend fun addEvent(name: String, venue: String, date: String): Event = // create an event
+        post("/api/admin/events", buildJsonObject { put("name", name); put("venue", venue); put("date", date) }) // send it
+    suspend fun guests(eventId: Int? = null): List<Guest> = // guests, optionally for one event
+        get("/api/admin/guests" + (eventId?.let { "?eventId=$it" } ?: "")) // add ?eventId= when given
+    suspend fun addGuest(name: String, eventId: Int, table: Int, seat: Int): Guest = post( // create a guest (server makes the code)
+        "/api/admin/guests", // where
+        buildJsonObject { put("name", name); put("eventId", eventId); put("table", table); put("seat", seat) } // what
+    ) // end of addGuest
+    suspend fun newCode(guestId: Int): NewCode = post("/api/admin/guests/$guestId/code", JsonObject(emptyMap())) // fresh invite code
+    suspend fun adminMenu(eventId: Int? = null): List<MenuItem> = // the menu, optionally for one event
+        get("/api/admin/menu" + (eventId?.let { "?eventId=$it" } ?: "")) // add ?eventId= when given
+    suspend fun addMenuItem(name: String, description: String, category: String, eventId: Int): MenuItem = post( // new dish
+        "/api/admin/menu", // where
+        buildJsonObject { put("name", name); put("description", description); put("category", category); put("eventId", eventId) } // what
+    ) // end of addMenuItem
+    suspend fun setAvailable(id: Int, available: Boolean): MenuItem = // switch an item on/off
+        send("PATCH", "/api/admin/menu/$id", buildJsonObject { put("available", available) }) // PATCH = change part of something
+    suspend fun adminOrders(status: OrderStatus? = null): List<Order> = // orders with an optional filter
+        get("/api/admin/orders" + (status?.let { "?status=${it.apiValue}" } ?: "")) // add ?status= when asked
+    suspend fun staffList(): List<User> = get("/api/admin/staff") // the team
+    suspend fun addStaff(name: String, email: String, password: String, role: String): User = post( // new team member
+        "/api/admin/staff", // where
+        buildJsonObject { put("name", name); put("email", email); put("password", password); put("role", role) } // what
+    ) // end of addStaff
+
+    // ---------- plumbing ----------
+    private suspend inline fun <reified T> get(path: String): T = decode(call("GET", path, null)) // GET and read JSON
+    private suspend inline fun <reified T> post(path: String, body: JsonElement): T = decode(call("POST", path, body)) // POST and read JSON
+    private suspend inline fun <reified T> send(method: String, path: String, body: JsonElement): T = // any other method
+        decode(call(method, path, body)) // send and read JSON
+
+    private inline fun <reified T> decode(text: String): T = KioskJson.decodeFromString(text) // JSON text -> Kotlin object
+
+    suspend fun call(method: String, path: String, body: JsonElement?): String = withContext(Dispatchers.IO) { // network on a background thread
+        val builder = Request.Builder().url(baseUrl.trimEnd('/') + path) // full address
+        token?.let { builder.header("Authorization", "Bearer $it") } // add the login token if we have one
+        val reqBody = body?.toString()?.toRequestBody(JSON) // the JSON body, if any
+        builder.method(method, reqBody) // GET/POST/PATCH
+        try { // the network can fail
+            client.newCall(builder.build()).execute().use { res -> // send it and wait for the answer
+                val text = res.body?.string().orEmpty() // the answer as text
+                if (!res.isSuccessful) { // the server said no (4xx/5xx)
+                    val msg = runCatching { KioskJson.decodeFromString<ApiErrorBody>(text).error }.getOrNull() // its friendly message
+                    throw ApiException( // turn it into our error
+                        msg?.takeIf { it.isNotBlank() } ?: "Something went wrong (${res.code}). Please try again.", // message to show
+                        res.code, // the status code
+                    ) // end of throw
+                } // end of failure branch
+                text // success: hand back the text
+            } // end of use
+        } catch (e: IOException) { // no network / server off / wrong address
+            throw ApiException( // a message people understand
+                "We can't reach the kiosk server right now. Check your Wi-Fi, or the server address in settings." // friendly text
+            ) // end of throw
+        } // end of try/catch
+    } // end of call
+
+    companion object { // shared helpers
+        private val JSON = "application/json; charset=utf-8".toMediaType() // "this body is JSON"
+        fun defaultClient(): OkHttpClient = OkHttpClient.Builder() // the normal HTTP client
+            .connectTimeout(8, TimeUnit.SECONDS) // give up connecting after 8 s
+            .readTimeout(15, TimeUnit.SECONDS) // give up waiting for an answer after 15 s
+            .build() // make it
+    } // end of companion
+} // end of Api

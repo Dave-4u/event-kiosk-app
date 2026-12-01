@@ -1,0 +1,199 @@
+package com.officialdev.eventkiosk // same package as the app
+
+import android.app.Application // the running app
+import android.content.Context // to open saved settings
+import android.graphics.Bitmap // a picture in memory
+import android.graphics.Canvas // something to draw a picture on
+import androidx.activity.ComponentActivity // a blank screen to host our UI
+import androidx.compose.ui.test.ExperimentalTestApi // allows the newer wait helpers
+import androidx.compose.ui.test.hasContentDescription // match by screen-reader label
+import androidx.compose.ui.test.hasText // match by text
+import androidx.compose.ui.test.junit4.createAndroidComposeRule // draws our UI inside a real Activity
+import androidx.compose.ui.test.onAllNodesWithText // find all by text
+import androidx.compose.ui.test.onNodeWithContentDescription // find one by label
+import androidx.compose.ui.test.onNodeWithTag // find one by test tag
+import androidx.compose.ui.test.onNodeWithText // find one by text
+import androidx.compose.ui.test.performClick // tap
+import androidx.compose.ui.test.performTextInput // type
+import androidx.test.core.app.ApplicationProvider // gives us the app in tests
+import com.officialdev.eventkiosk.ui.theme.KioskTheme // our theme
+import okhttp3.MediaType.Companion.toMediaType // "application/json"
+import okhttp3.OkHttpClient // HTTP client (acts as "another phone")
+import okhttp3.Request // one request
+import okhttp3.RequestBody.Companion.toRequestBody // text -> request body
+import org.json.JSONObject // read JSON answers
+import org.junit.Assert.assertEquals // "these must be equal"
+import org.junit.Assume.assumeTrue // skip the test if a condition is false
+import org.junit.Before // runs before each test
+import org.junit.FixMethodOrder // run tests in name order
+import org.junit.Rule // a JUnit rule
+import org.junit.Test // marks a test
+import org.junit.runner.RunWith // choose the runner
+import org.junit.runners.MethodSorters // sort order options
+import org.robolectric.RobolectricTestRunner // runs Android code on a computer
+import org.robolectric.annotation.Config // Android version + screen size
+import org.robolectric.annotation.GraphicsMode // real drawing, so screenshots look right
+import org.robolectric.shadows.ShadowLooper // lets us run waiting main-thread work
+import java.io.File // files for screenshots
+
+/**
+ * End-to-end: the real app screens + the real Node.js server + the real MySQL database.
+ * Runs only when KIOSK_E2E_URL is set (see scripts/e2e-android.sh). Saves screenshots too.
+ */
+@OptIn(ExperimentalTestApi::class) // we use waitUntilAtLeastOneExists
+@RunWith(RobolectricTestRunner::class) // use Robolectric
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // draw for real (needed for screenshots)
+@Config(sdk = [34], qualifiers = "w360dp-h800dp-xhdpi") // Android 14, 360 x 800 phone like the Figma frames
+@FixMethodOrder(MethodSorters.NAME_ASCENDING) // a_, b_, c_ order: guest, then staff, then admin
+class EndToEndTest { // start of the class
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>() // a real screen to draw on
+
+    private val url = System.getProperty("kioskE2eUrl").orEmpty() // the server address (empty = skip)
+    private val shots = File(System.getProperty("kioskShotsDir") ?: "build/e2e-screens") // where screenshots go
+    private val http = OkHttpClient() // our "second phone"
+    private lateinit var vm: AppViewModel // the app's brain for this test
+
+    @Before fun setUp() { // before each test
+        org.robolectric.shadows.ShadowLog.stream = System.out // show app logs in the test output
+        assumeTrue("Set KIOSK_E2E_URL to run end-to-end tests", url.isNotEmpty()) // skip if no server
+        val app = ApplicationProvider.getApplicationContext<Application>() // the app
+        app.getSharedPreferences("kiosk", Context.MODE_PRIVATE).edit().putString("server", url).commit() // point it at the test server
+        vm = AppViewModel(app) // a fresh brain
+        rule.setContent { KioskTheme { KioskApp(vm) } } // show the real app
+    } // end of setUp
+
+    private fun waitText(text: String, timeout: Long = 15_000) = // wait until some text is on screen
+        rule.waitUntilAtLeastOneExists(hasText(text, substring = true), timeout) // up to 15 s
+
+    private fun waitVm(timeout: Long = 10_000, check: () -> Boolean) = // wait until the app's state is right
+        rule.waitUntil(timeout) { ShadowLooper.idleMainLooper(); check() } // run pending main-thread work each time (Robolectric needs that)
+
+    private fun shot(name: String) { // saves a screenshot
+        rule.waitForIdle() // let the screen settle
+        Thread.sleep(400) // let small animations finish
+        rule.mainClock.advanceTimeBy(1000) // move animation time forward
+        shots.mkdirs() // make the folder
+        val view = rule.activity.window.decorView // the whole window
+        val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888) // empty picture of the same size
+        rule.runOnUiThread { view.draw(Canvas(bmp)) } // draw the window into it
+        File(shots, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } // save as PNG
+    } // end of shot
+
+    private fun api(method: String, path: String, body: String?, token: String? = null): JSONObject { // calls the server like another phone
+        val b = Request.Builder().url(url + path) // the address
+        token?.let { b.header("Authorization", "Bearer $it") } // the token, if any
+        b.method(method, body?.toRequestBody("application/json".toMediaType())) // method + body
+        http.newCall(b.build()).execute().use { r -> // send it
+            val t = r.body!!.string() // the answer
+            check(r.isSuccessful) { "$path -> ${r.code} $t" } // fail loudly if it didn't work
+            return JSONObject(t) // hand back the JSON
+        } // end of use
+    } // end of api
+    private fun staffToken() = api("POST", "/api/auth/login", """{"email":"staff@kiosk.test","password":"Staff@Kiosk2026"}""").getString("token") // Kemi's token
+    private fun guestToken(code: String) = api("POST", "/api/auth/guest", """{"code":"$code"}""").getString("token") // a guest's token
+
+    @Test fun a_guestOrdersAndWatchesStatusChangeLive() { // the guest journey
+        shot("01-enter-invite-code") // first screen
+        rule.onNodeWithTag("codeField").performTextInput("rvpb-xqmt") // Ada types her code in small letters
+        rule.onNodeWithText("Continue").performClick() // tap Continue
+        waitText("Welcome, Ada!") // seat screen
+        rule.onNodeWithText("Table").assertExists() // shows the table
+        shot("02-your-seat") // screenshot
+
+        rule.onNodeWithText("See the menu").performClick() // open the menu
+        waitText("Jollof Rice") // menu loaded
+        rule.onNodeWithText("Finished for now — sorry!").assertExists() // Bottled Water greyed out
+        rule.onNodeWithContentDescription("Add one Jollof Rice").performClick() // + jollof
+        rule.onNodeWithContentDescription("Add one Jollof Rice").performClick() // + jollof
+        rule.onNodeWithContentDescription("Add one Chapman").performClick() // + chapman
+        rule.waitUntilAtLeastOneExists(hasText("Review order (3)")) // button counts 3
+        assertEquals(0, rule.onAllNodesWithText("Add one Bottled Water").fetchSemanticsNodes().size) // no + for water
+        shot("03-menu") // screenshot
+
+        rule.onNodeWithText("Review order (3)").performClick() // open Confirm
+        waitText("Confirm order") // Confirm screen
+        rule.onNodeWithText("Table 4 · Seat 3").assertExists() // shows where it's going
+        shot("04-confirm-order") // screenshot
+        rule.onNodeWithText("Edit").performClick() // Edit goes back to the menu
+        waitText("Review order (3)") // the tray is still there
+        rule.onNodeWithText("Review order (3)").performClick() // back to Confirm
+        waitText("Place order") // ready
+        rule.onNodeWithText("Place order").performClick() // send it
+
+        waitText("Got it, Ada!") // status screen: received
+        waitVm { vm.liveConnected } // live connection is up
+        shot("05-order-status-received") // screenshot
+
+        val orderId = vm.myOrders.first().id // the order we just placed
+        val staff = staffToken() // a staff member on another phone
+        api("POST", "/api/staff/orders/$orderId/take", "{}", staff) // they take it
+        waitText("On its way to you") // arrived live over Socket.IO, nobody tapped refresh
+        shot("06-order-status-being-handled") // screenshot
+        api("POST", "/api/staff/orders/$orderId/resolve", "{}", staff) // they deliver it
+        waitText("Enjoy your meal!") // arrived live
+        shot("07-order-status-resolved") // screenshot
+    } // end of test
+
+    @Test fun b_staffSeesNewOrderLiveTakesAndResolvesIt() { // the staff journey
+        rule.onNodeWithText("Catering staff and admins sign in here →").performClick() // open staff login
+        waitText("Event Kiosk Staff") // login screen
+        rule.onNodeWithTag("email").performTextInput("staff@kiosk.test") // type email
+        rule.onNodeWithTag("password").performTextInput("Staff@Kiosk2026") // type password
+        shot("08-staff-login") // screenshot (password shows as dots)
+        rule.onNodeWithText("Sign in").performClick() // sign in
+        waitText("Live orders") // list screen
+
+        val emeka = guestToken("DSJE-8WM4") // Emeka on his own phone
+        api("POST", "/api/guest/orders", """{"items":[{"menuItemId":3,"qty":2},{"menuItemId":4,"qty":2}]}""", emeka) // he orders
+        waitText("Table 4, Seat 4") // it popped up live, no refresh
+        waitText("New order") // with a friendly banner
+        shot("09-live-orders") // screenshot
+
+        rule.onNodeWithText("Take order").performClick() // take it
+        waitText("Mark as resolved") // detail screen
+        shot("10-order-detail") // screenshot
+        rule.onNodeWithText("Mark as resolved").performClick() // deliver it
+        waitText("resolved", 15_000) // resolved screen
+        waitText("Back to orders") // with its button
+        shot("11-order-resolved") // screenshot
+        rule.onNodeWithText("Back to orders").performClick() // back
+        waitText("Live orders") // list again
+    } // end of test
+
+    @Test fun c_adminScreens() { // the admin journey
+        rule.onNodeWithText("Catering staff and admins sign in here →").performClick() // open login
+        waitText("Event Kiosk Staff") // login screen
+        rule.onNodeWithTag("email").performTextInput("admin@kiosk.test") // admin email
+        rule.onNodeWithTag("password").performTextInput("Admin@Kiosk2026") // admin password
+        rule.onNodeWithText("Sign in").performClick() // sign in
+        waitText("Dashboard") // dashboard
+        waitText("Orders today") // stat cards
+        waitVm { vm.stats.latest.isNotEmpty() } // numbers loaded
+        shot("12-admin-dashboard") // screenshot
+
+        rule.onNode(hasText("Events") and !hasText("calendar", substring = true)).performClick() // Events tab
+        waitText("on the calendar") // events screen
+        waitText("Johnson Wedding") // list loaded
+        shot("13-admin-events") // screenshot
+
+        rule.onNodeWithText("Guests").performClick() // Guests tab
+        waitText("RVPB-XQMT") // Ada's code shown
+        shot("14-admin-guests-codes") // screenshot
+
+        rule.onNodeWithText("Menu").performClick() // Menu tab
+        waitText("Switch off anything that runs out") // menu screen
+        waitText("Bottled Water") // list loaded
+        shot("15-admin-menu") // screenshot
+
+        rule.onNodeWithText("Orders").performClick() // Orders tab
+        waitText("shown") // orders screen
+        waitVm { vm.adminOrders.size >= 2 } // both orders loaded
+        shot("16-admin-orders") // screenshot
+
+        rule.onNodeWithText("Home").performClick() // back Home
+        waitText("Dashboard") // dashboard
+        rule.onNode(hasContentDescription("Staff")).performClick() // Staff button
+        waitText("Kemi Okon") // staff list loaded
+        shot("17-admin-staff") // screenshot
+    } // end of test
+} // end of EndToEndTest

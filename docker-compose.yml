@@ -1,0 +1,42 @@
+# Optional: start MySQL + the API with one command:  docker compose up
+# (You don't need Docker. The README shows how to run everything without it.)
+# NOTE: this file was written carefully but NOT tested (no Docker on the build machine).
+services: # the programs to start
+  db: # the database
+    image: mysql:8.0 # official MySQL 8 image
+    environment: # database settings
+      MYSQL_ROOT_PASSWORD: change-me-root # root password (change it)
+      MYSQL_DATABASE: event_kiosk # database to create
+      MYSQL_USER: kiosk # app user
+      MYSQL_PASSWORD: change-me-kiosk # app user's password (change it, and the one below)
+    ports: # open to this computer
+      - "3306:3306" # MySQL's usual port
+    volumes: # files shared into the container
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql:ro # create tables on first start
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/2-seed.sql:ro # then add demo data
+      - dbdata:/var/lib/mysql # keep data between restarts
+    healthcheck: # how to tell the database is ready
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -ukiosk -p$$MYSQL_PASSWORD"] # ask MySQL "are you alive?"
+      interval: 5s # ask every 5 seconds
+      retries: 20 # give up after 20 tries
+  api: # the Node.js server
+    image: node:20-alpine # small Node.js 20 image
+    working_dir: /app/backend # run inside the backend folder
+    command: sh -c "npm ci --omit=dev && npm start" # install packages, then start
+    environment: # server settings
+      NODE_ENV: production # hide error details
+      PORT: 4000 # port to listen on
+      DB_HOST: db # the database service above
+      DB_USER: kiosk # same user as above
+      DB_PASSWORD: change-me-kiosk # same password as above
+      DB_NAME: event_kiosk # same database as above
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (48+ random characters) before running} # must come from your shell; refuses to start without it
+    ports: # open to this computer and your Wi-Fi
+      - "4000:4000" # the API port
+    volumes: # share the project into the container
+      - ./:/app # whole project
+    depends_on: # start order
+      db: # wait for the database
+        condition: service_healthy # until it answers
+volumes: # named storage
+  dbdata: # where MySQL keeps its files
