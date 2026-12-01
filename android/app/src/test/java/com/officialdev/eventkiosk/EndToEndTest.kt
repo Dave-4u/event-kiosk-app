@@ -196,4 +196,51 @@ class EndToEndTest { // start of the class
         waitText("Kemi Okon") // staff list loaded
         shot("17-admin-staff") // screenshot
     } // end of test
+
+    @Test fun d_newPersonSignsUpAndMustWaitForApproval() { // the sign-up journey
+        waitText("Working at this event?") // first screen
+        rule.onNodeWithText("Catering staff and admins sign in here", substring = true).performClick() // open staff login
+        rule.onNodeWithTag("createAccount").performClick() // "Create account"
+        waitText("Join the team") // sign-up screen
+        rule.onNodeWithTag("roleStaff").performClick() // joining as staff
+        rule.onNodeWithTag("suName").performTextInput("Chioma Eze") // name
+        rule.onNodeWithTag("suEmail").performTextInput(NEW_EMAIL) // email
+        rule.onNodeWithTag("suPassword").performTextInput(NEW_PASSWORD) // password (shows as dots)
+        rule.onNodeWithTag("suAgain").performTextInput(NEW_PASSWORD) // again
+        shot("18-create-account") // screenshot
+        rule.onNodeWithText("Send request").performClick() // send it
+        waitText("Request sent, Chioma!") // the waiting screen
+        shot("19-request-sent") // screenshot
+        rule.onNodeWithTag("backToSignIn").performClick() // back to sign in
+        rule.onNodeWithTag("email").performTextInput(NEW_EMAIL) // type the new email
+        rule.onNodeWithTag("password").performTextInput(NEW_PASSWORD) // and the right password
+        rule.onNodeWithText("Sign in").performClick() // try to sign in
+        waitText("waiting for approval") // kind "not yet" banner
+        shot("20-waiting-for-approval") // screenshot
+        assertEquals(null, vm.user) // not signed in
+    } // end of test
+
+    @Test fun e_mainAdminApprovesTheRequestLive() { // the owner's side
+        waitText("Working at this event?") // first screen
+        rule.onNodeWithText("Catering staff and admins sign in here", substring = true).performClick() // open staff login
+        rule.onNodeWithTag("email").performTextInput("admin@kiosk.test") // the demo main admin
+        rule.onNodeWithTag("password").performTextInput("Admin@Kiosk2026") // demo password (from seed.sql)
+        rule.onNodeWithText("Sign in").performClick() // sign in
+        waitText("is waiting to join") // the nudge card on the dashboard
+        shot("21-admin-waiting-nudge") // screenshot
+        rule.onNodeWithTag("pendingNudge").performClick() // open Staff
+        waitText("Waiting for approval (1)") // the requests section
+        shot("22-admin-requests") // screenshot
+        val id = vm.pendingAccounts.first { it.email == NEW_EMAIL }.id // the request's id
+        rule.onNodeWithTag("approve-$id").performClick() // Approve
+        waitVm { vm.pendingAccounts.isEmpty() && vm.staffList.any { it.email == NEW_EMAIL } } // moved to the team
+        shot("23-admin-approved") // screenshot
+        val login = api("POST", "/api/auth/login", """{"email":"$NEW_EMAIL","password":"$NEW_PASSWORD"}""") // the new person signs in
+        assertEquals("staff", login.getJSONObject("user").getString("role")) // as staff
+    } // end of test
+
+    companion object { // shared by the sign-up tests above
+        private val NEW_EMAIL = "chioma.${System.currentTimeMillis()}@kiosk.test" // a fresh email every run
+        private const val NEW_PASSWORD = "Waiter2026Ok" // a test-only password for the made-up person
+    } // end of companion
 } // end of EndToEndTest

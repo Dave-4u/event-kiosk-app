@@ -1,6 +1,7 @@
 // validate.js — checks incoming data with "zod" before any route uses it.
 
 const { z } = require('zod'); // zod describes what valid data looks like
+const { passwordProblem } = require('./passwords'); // the shared strong-password rule
 
 function validate(schema, where = 'body') { // middleware maker: validate(schema) checks req.body
   return (req, res, next) => { // the actual middleware
@@ -54,6 +55,15 @@ const schemas = { // every shape of data the API accepts
     password: z.string().min(8, 'Password should be at least 8 characters.').max(200, 'That password is too long.'), // starting password
     role: z.enum(['staff', 'admin']).optional().default('staff'), // staff unless told otherwise
   }), // end of staff
+  signup: z.object({ // someone asking for a staff or admin account
+    name: text(120, "What's your name?"), // their name
+    email: z.string({ error: 'Please enter your email.' }).trim().toLowerCase().email("That email doesn't look right.").max(160, 'That email is too long.'), // their email
+    password: z.string({ error: 'Please choose a password.' }).superRefine((pw, ctx) => { // the same strong rule as the setup script
+      const problem = passwordProblem(pw); // what's wrong, or null
+      if (problem) ctx.addIssue({ code: 'custom', message: problem }); // report it in plain words
+    }), // end of password
+    role: z.enum(['staff', 'admin'], { error: 'Choose Staff or Admin.' }), // what they are asking to be (never "owner")
+  }).strict('Some details were not expected.'), // refuse extra fields like "status" or "is_owner"
   statusQuery: z.object({ // ?status=...&eventId=... on list pages
     status: z.enum(['received', 'being_handled', 'resolved'], { error: 'Unknown status.' }).optional(), // optional status filter
     eventId: id('Unknown event.').optional(), // optional event filter

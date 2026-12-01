@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row // things side by side
 import androidx.compose.foundation.layout.Spacer // empty space
 import androidx.compose.foundation.layout.fillMaxSize // full screen
 import androidx.compose.foundation.layout.fillMaxWidth // full width
+import androidx.compose.foundation.layout.height // fixed height
 import androidx.compose.foundation.layout.navigationBarsPadding // keep clear of the phone's nav bar
 import androidx.compose.foundation.layout.padding // inner spacing
 import androidx.compose.foundation.layout.size // fixed size
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier // size, padding...
 import androidx.compose.ui.draw.clip // cut to a shape
 import androidx.compose.ui.graphics.Color // a colour
 import androidx.compose.ui.graphics.vector.ImageVector // an icon picture
+import androidx.compose.ui.platform.testTag // a name tests can find
 import androidx.compose.ui.semantics.Role // tells screen readers what something is
 import androidx.compose.ui.text.font.FontWeight // bold etc.
 import androidx.compose.ui.text.input.KeyboardType // number/email keyboards
@@ -55,6 +57,7 @@ import com.officialdev.eventkiosk.AdminTab // the 5 tabs
 import com.officialdev.eventkiosk.AppViewModel // the app's brain
 import com.officialdev.eventkiosk.data.Order // an order
 import com.officialdev.eventkiosk.data.OrderStatus // the three steps
+import com.officialdev.eventkiosk.data.User // a staff/admin account (or a sign-up request)
 import com.officialdev.eventkiosk.ui.components.EmptyState // friendly empty message
 import com.officialdev.eventkiosk.ui.components.HeaderIcon // round header button
 import com.officialdev.eventkiosk.ui.components.Initials // initials circle
@@ -143,6 +146,20 @@ private fun DashboardTab(vm: AppViewModel) { // numbers + latest activity
                 HeaderIcon(Icons.AutoMirrored.Filled.ExitToApp, "Sign out") { vm.signOut() } // sign out
             } // end of header
         } // end of item
+        if (vm.user?.isOwner == true && vm.pendingAccounts.isNotEmpty()) { // the main admin has people waiting
+            item { // a warm nudge card
+                val n = vm.pendingAccounts.size // how many
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) { // spacing
+                    KioskCard(background = Kiosk.AmberSoft, onClick = { vm.openStaff() }, modifier = Modifier.testTag("pendingNudge")) { // tap to review
+                        Text( // headline
+                            if (n == 1) "${vm.pendingAccounts.first().firstName} is waiting to join" else "$n people are waiting to join", // one or many
+                            style = MaterialTheme.typography.titleMedium, // title size
+                        ) // end of Text
+                        Text("Tap to approve or turn down →", style = MaterialTheme.typography.bodyMedium, color = Kiosk.Orange) // link
+                    } // end of KioskCard
+                } // end of Box
+            } // end of item
+        } // end of nudge
         item { // the four stat cards
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // two rows
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { // first row
@@ -360,11 +377,26 @@ private fun OrdersTab(vm: AppViewModel) { // filterable order list
 
 // ---------------------------------------------------------------- Staff
 @Composable // draws UI
-fun AdminStaffScreen(vm: AppViewModel) { // team list + add
+fun AdminStaffScreen(vm: AppViewModel) { // sign-up requests (main admin) + team list + add
     var adding by remember { mutableStateOf(false) } // is the "new staff" dialog open?
+    var rejecting by remember { mutableStateOf<User?>(null) } // which request is waiting for "are you sure?"
+    val isOwner = vm.user?.isOwner == true // only the main admin approves
     Column(Modifier.fillMaxSize()) { // page
         ScreenHeader("Staff", "Who's working the event", onBack = { vm.back() }) // header
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // list
+            if (isOwner) { // requests section, main admin only
+                item { SectionTitle("Waiting for approval (${vm.pendingAccounts.size})") } // section title with count
+                if (vm.pendingAccounts.isEmpty()) { // nobody waiting
+                    item { // calm empty note
+                        Text( // the words
+                            "No requests right now. When someone taps \"Create account\", they'll show up here.", // the words
+                            style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, // small grey
+                        ) // end of Text
+                    } // end of item
+                } // end of empty
+                items(vm.pendingAccounts, key = { "p${it.id}" }) { a -> RequestCard(a, onApprove = { vm.approve(a) }, onReject = { rejecting = a }) } // each request
+                item { SectionTitle("The team") } // next section title
+            } // end of requests section
             items(vm.staffList, key = { it.id }) { u -> // each person
                 KioskCard(padding = PaddingValues(14.dp)) { // card
                     Row(verticalAlignment = Alignment.CenterVertically) { // side by side
@@ -376,7 +408,7 @@ fun AdminStaffScreen(vm: AppViewModel) { // team list + add
                         } // end of Column
                         Box(Modifier.size(8.dp).clip(CircleShape).background(if (u.role == "admin") Kiosk.Orange else Kiosk.Green)) // role dot
                         Spacer(Modifier.width(6.dp)) // gap
-                        Text(if (u.role == "admin") "Admin" else "Staff", style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted) // role
+                        Text(roleLabel(u), style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted) // role
                     } // end of Row
                 } // end of KioskCard
             } // end of items
@@ -392,13 +424,59 @@ fun AdminStaffScreen(vm: AppViewModel) { // team list + add
             KioskField(name, { name = it }, "Name", placeholder = "Musa Ali") // name box
             KioskField(email, { email = it }, "Email", keyboard = KeyboardType.Email) // email box
             KioskField(pass, { pass = it }, "Starting password (8+ characters)", password = true) // password box (dots)
-            Row(verticalAlignment = Alignment.CenterVertically) { // admin switch row
-                Text("Make them an admin", Modifier.weight(1f)) // label
-                Switch(admin, { admin = it }, colors = SwitchDefaults.colors(checkedTrackColor = Kiosk.Orange)) // switch
-            } // end of Row
+            if (isOwner) { // only the main admin can create another admin
+                Row(verticalAlignment = Alignment.CenterVertically) { // admin switch row
+                    Text("Make them an admin", Modifier.weight(1f)) // label
+                    Switch(admin, { admin = it }, colors = SwitchDefaults.colors(checkedTrackColor = Kiosk.Orange)) // switch
+                } // end of Row
+            } // end of owner-only switch
         } // end of FormDialog
     } // end of if
+    rejecting?.let { a -> // the "are you sure?" box for Reject
+        AlertDialog( // the pop-up
+            onDismissRequest = { rejecting = null }, // tap outside = keep the request
+            containerColor = Kiosk.Cream, // cream background
+            title = { Text("Turn down ${a.firstName}?", style = MaterialTheme.typography.titleLarge) }, // title
+            text = { Text("${a.name} won't be able to sign in with this account.", color = Kiosk.Muted) }, // what it means
+            confirmButton = { TextButton(onClick = { vm.reject(a); rejecting = null }) { Text("Turn down", color = Kiosk.Red, fontWeight = FontWeight.SemiBold) } }, // yes
+            dismissButton = { TextButton(onClick = { rejecting = null }) { Text("Keep waiting", color = Kiosk.Muted) } }, // no
+        ) // end of AlertDialog
+    } // end of let
 } // end of AdminStaffScreen
+
+private fun roleLabel(u: User): String = when { // the little label on the right of a team card
+    u.isOwner -> "Main admin" // the owner
+    u.role == "admin" -> "Admin" // other admins
+    else -> "Staff" // everyone else
+} // end of roleLabel
+
+@Composable // draws UI
+private fun SectionTitle(text: String) { // small heading inside the Staff list
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)) // title
+} // end of SectionTitle
+
+@Composable // draws UI
+private fun RequestCard(a: User, onApprove: () -> Unit, onReject: () -> Unit) { // one sign-up request with its two buttons
+    KioskCard(padding = PaddingValues(14.dp), modifier = Modifier.testTag("request-${a.id}")) { // card
+        Row(verticalAlignment = Alignment.CenterVertically) { // side by side
+            Initials(a.name) // initials
+            Spacer(Modifier.width(12.dp)) // gap
+            Column(Modifier.weight(1f)) { // text
+                Text(a.name, style = MaterialTheme.typography.titleMedium) // name
+                Text(a.email, style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // email
+                Text( // what they asked for, and when
+                    "Wants to be ${if (a.isAdmin) "an admin" else "staff"}" + if (a.askedOn.isNotEmpty()) " · ${a.askedOn}" else "", // e.g. "Wants to be staff · 2026-12-01 15:04"
+                    style = MaterialTheme.typography.labelSmall, color = if (a.isAdmin) Kiosk.Orange else Kiosk.Muted, // admin requests stand out
+                ) // end of Text
+            } // end of Column
+        } // end of Row
+        Spacer(Modifier.height(12.dp)) // gap
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { // the two buttons
+            PillButton("Approve", onApprove, Modifier.testTag("approve-${a.id}")) // yes (solid orange)
+            PillButton("Reject", onReject, Modifier.testTag("reject-${a.id}"), filled = false) // no (soft)
+        } // end of Row
+    } // end of KioskCard
+} // end of RequestCard
 
 @Composable // draws UI
 private fun FormDialog(title: String, onClose: () -> Unit, onSave: () -> Unit, fields: @Composable () -> Unit) { // shared pop-up form

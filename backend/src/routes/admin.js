@@ -6,12 +6,28 @@ const { requireAuth, requireRole, hashPassword } = require('../auth'); // sign-i
 const { listOrders } = require('../orders'); // order loader
 const { uniqueCode } = require('../codes'); // random invite codes
 const { validate, schemas } = require('../validate'); // input checks
-const realtime = require('../realtime'); // live menu updates
+const realtime = require('../realtime'); // live menu and sign-up updates
 
 const router = express.Router(); // a mini-app for /api/admin/...
 router.use(requireAuth, requireRole('admin')); // guests and staff get 403 here
 
-const safeStaff = (s) => ({ id: s.id, name: s.name, email: s.email, role: s.role }); // the ONLY staff fields we ever send out
+const safeStaff = (s) => ({ // the ONLY staff fields we ever send out (never the password hash)
+  id: s.id, name: s.name, email: s.email, role: s.role, // who they are
+  status: s.status || 'approved', // pending / approved / rejected
+  isOwner: s.is_owner === 1 || s.is_owner === true, // true only for the main admin
+  createdAt: s.created_at || undefined, // when they signed up (if we read it)
+}); // end of safeStaff
+
+async function requireOwner(req, res, next) { // middleware: only the main admin (owner) may continue
+  try { // database errors go to the error handler
+    const [rows] = await pool.query( // check the database, not just the token, so a changed role takes effect at once
+      "SELECT id FROM staff WHERE id = ? AND role = 'admin' AND status = 'approved' AND is_owner = 1", // all four must be true
+      [req.user.id], // the signed-in admin
+    ); // end of query
+    if (!rows[0]) return res.status(403).json({ error: 'Only the main admin can approve or reject accounts.' }); // other admins stop here
+    return next(); // it's the owner: carry on
+  } catch (e) { return next(e); } // pass crashes on
+} // end of requireOwner
 
 // ---------- Dashboard ----------
 router.get('/stats', async (req, res, next) => { // GET /api/admin/stats
@@ -145,7 +161,9 @@ router.get('/orders', validate(schemas.statusQuery, 'query'), async (req, res, n
 // ---------- Staff ----------
 router.get('/staff', async (req, res, next) => { // GET /api/admin/staff
   try { // database errors go to the error handler
-    const [rows] = await pool.query('SELECT id, name, email, role FROM staff ORDER BY role, name'); // password_hash is NOT selected
+    const [rows] = await pool.query( // only people who can actually sign in (pending/rejected live under "requests")
+      "SELECT id, name, email, role, status, is_owner FROM staff WHERE status = 'approved' ORDER BY is_owner DESC, role, name", // password_hash is NOT selected
+    ); // end of query
     return res.json(rows.map(safeStaff)); // and safeStaff() keeps only safe fields, to be doubly sure
   } catch (e) { return next(e); } // pass crashes on
 }); // end of GET /staff
@@ -153,6 +171,10 @@ router.get('/staff', async (req, res, next) => { // GET /api/admin/staff
 router.post('/staff', validate(schemas.staff), async (req, res, next) => { // POST /api/admin/staff
   try { // database errors go to the error handler
     const { name, email, password, role } = req.valid; // checked values
+    if (role === 'admin') { // making another admin is a big deal...
+      const [own] = await pool.query("SELECT id FROM staff WHERE id = ? AND is_owner = 1 AND status = 'approved'", [req.user.id]); // ...is this the main admin?
+      if (!own[0]) return res.status(403).json({ error: 'Only the main admin can add another admin.' }); // other admins can add staff only
+    } // end of admin check
     const hash = await hashPassword(password); // turn the password into a bcrypt hash; the real password is never stored
     try { // the email might already be used
       const [r] = await pool.query('INSERT INTO staff (name, email, password_hash, role) VALUES (?, ?, ?, ?)', [name, email, hash, role]); // save
@@ -163,5 +185,43 @@ router.post('/staff', validate(schemas.staff), async (req, res, next) => { // PO
     } // end of inner try/catch
   } catch (e) { return next(e); } // pass crashes on
 }); // end of POST /staff
+
+// ---------- Sign-up requests (main admin only) ----------
+router.get('/accounts/pending', requireOwner, async (req, res, next) => { // GET /api/admin/accounts/pending
+  try { // database errors go to the error handler
+    const [rows] = await pool.query( // everyone waiting, oldest first (first come, first served)
+      "SELECT id, name, email, role, status, is_owner, created_at FROM staff WHERE status = 'pending' ORDER BY created_at, id", // no password_hash
+    ); // end of query
+    return res.json(rows.map(safeStaff)); // only safe fields
+  } catch (e) { return next(e); } // pass crashes on
+}); // end of GET /accounts/pending
+
+function decide(newStatus, allowedFrom) { // builds the approve/reject route: newStatus = what to set, allowedFrom = which states can change
+  return async (req, res, next) => { // the route itself
+    try { // database errors go to the error handler
+      const id = req.valid.id; // which account
+      const [rows] = await pool.query( // read it first
+        'SELECT id, name, email, role, status, is_owner, created_at FROM staff WHERE id = ?', // no password_hash
+        [id], // the value
+      ); // end of query
+      const acc = rows[0]; // the account, if any
+      if (!acc) return res.status(404).json({ error: "We couldn't find that account." }); // no such account
+      if (acc.is_owner) return res.status(400).json({ error: "The main admin's account can't be changed here." }); // protect the owner
+      if (!allowedFrom.includes(acc.status)) { // e.g. approving someone already approved
+        return res.status(409).json({ error: `This account is already ${acc.status}.` }); // 409 = conflict with the current state
+      } // end of state check
+      await pool.query( // change only the status, and only if nobody else changed it a moment ago
+        'UPDATE staff SET status = ? WHERE id = ? AND status = ? AND is_owner = 0', // safe "?" placeholders
+        [newStatus, id, acc.status], // the values
+      ); // end of update
+      const out = safeStaff({ ...acc, status: newStatus }); // the updated account (safe fields only)
+      realtime.accountUpdated(out); // keep every main-admin screen in step
+      return res.json(out); // send it back
+    } catch (e) { return next(e); } // pass crashes on
+  }; // end of route
+} // end of decide
+
+router.post('/accounts/:id/approve', requireOwner, validate(schemas.idParam, 'params'), decide('approved', ['pending', 'rejected'])); // say yes (also undoes a rejection)
+router.post('/accounts/:id/reject', requireOwner, validate(schemas.idParam, 'params'), decide('rejected', ['pending'])); // say no to a waiting request
 
 module.exports = router; // share the routes

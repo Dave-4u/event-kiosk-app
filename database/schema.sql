@@ -44,14 +44,17 @@ CREATE TABLE menu_items (                                          -- start the 
   CONSTRAINT fk_menu_event FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE -- must point to a real event
 );                                                                 -- end of menu_items
 
--- Catering staff and admins. role decides what they can open
+-- Catering staff and admins. role decides what they can open; status decides if they can sign in at all
 CREATE TABLE staff (                                               -- start the staff table
   id             INT AUTO_INCREMENT PRIMARY KEY,                   -- unique number for each person
   name           VARCHAR(120) NOT NULL,                            -- their name
   email          VARCHAR(160) NOT NULL UNIQUE,                     -- their login email; no two people share one
   password_hash  VARCHAR(100) NOT NULL,                            -- a bcrypt HASH of the password (the real password is never stored)
   role           ENUM('staff','admin') NOT NULL DEFAULT 'staff',   -- staff or admin
-  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP      -- when this row was added
+  status         ENUM('pending','approved','rejected') NOT NULL DEFAULT 'approved', -- sign-ups start 'pending'; only 'approved' can sign in
+  is_owner       TINYINT(1) NOT NULL DEFAULT 0,                    -- 1 = the main admin (owner), the only one who can approve sign-ups
+  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,     -- when this row was added
+  INDEX idx_staff_status (status)                                  -- makes "show me everyone waiting for approval" fast
 );                                                                 -- end of staff
 
 -- An order from one guest. status moves: received -> being_handled -> resolved

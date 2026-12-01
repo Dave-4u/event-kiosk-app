@@ -10,16 +10,10 @@ const { connectAndCreateDb } = require('./db-connect'); // connects and creates 
 const { z } = require('zod'); // checks the admin details are sensible
 const config = require('../src/config'); // settings (DB_* values from .env)
 const { hashPassword } = require('../src/auth'); // the same bcrypt hashing the server uses (cost 12+)
+const { passwordProblem } = require('../src/passwords'); // the shared strong-password rule (sign-up uses the same one)
+const { migrate } = require('../src/migrate'); // brings the tables up to date (adds new columns safely)
 
 const TABLES = ['events', 'guests', 'menu_items', 'staff', 'orders', 'order_items']; // every table the app uses
-
-function passwordProblem(pw) { // returns what's wrong with a password, or null if it's strong enough
-  if (typeof pw !== 'string' || pw.length < 10) return 'The password must be at least 10 characters.'; // too short
-  if (pw.length > 200) return 'The password is too long (200 characters max).'; // silly long
-  if (!/[A-Za-z]/.test(pw)) return 'The password must contain at least one letter.'; // needs letters
-  if (!/[0-9]/.test(pw)) return 'The password must contain at least one number.'; // needs numbers
-  return null; // all good
-} // end of passwordProblem
 
 const adminSchema = z.object({ // rules for the admin's name and email
   name: z.string().trim().min(1, 'The admin needs a name.').max(120, 'That name is too long.'), // 1 to 120 characters
@@ -131,12 +125,13 @@ async function run(argv = process.argv.slice(2)) { // the main job
     } // end of force warning
     const dir = path.join(__dirname, '..', '..', 'database'); // the /database folder
     await conn.query(fs.readFileSync(path.join(dir, 'schema.sql'), 'utf8')); // create the tables (no seed.sql = no demo data)
+    await migrate(conn, { quiet: true }); // make sure every newer column is there too (does nothing on a fresh schema)
     const hash = await hashPassword(admin.password); // bcrypt hash (the password itself is never stored)
-    await conn.query( // add the one admin
-      "INSERT INTO staff (name, email, password_hash, role) VALUES (?, ?, ?, 'admin')", // safe "?" placeholders
+    await conn.query( // add the one admin: approved, and the OWNER (the only one who can approve sign-ups)
+      "INSERT INTO staff (name, email, password_hash, role, status, is_owner) VALUES (?, ?, ?, 'admin', 'approved', 1)", // safe "?" placeholders
       [admin.name, admin.email, hash], // the values
     ); // end of insert
-    console.log(`Clean database "${config.db.database}" is ready. Admin account: ${admin.email}`); // done (the password is never printed)
+    console.log(`Clean database "${config.db.database}" is ready. Main admin (owner) account: ${admin.email}`); // done (the password is never printed)
   } finally { // whatever happened
     await conn.end(); // close the connection
   } // end of try

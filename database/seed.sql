@@ -24,7 +24,7 @@ INSERT INTO menu_items (event_id, name, description, category, available) VALUES
  (2, 'Pounded Yam & Egusi',   'With assorted meat',               'food', 1),    -- birthday menu
  (2, 'Zobo',                  'Chilled hibiscus drink',           'drink', 1);   -- birthday menu
 
-INSERT INTO staff (name, email, password_hash, role) VALUES                      -- add staff; only bcrypt hashes (cost 12) are stored, never passwords
- ('Mrs. Bisi (Admin)', 'admin@kiosk.test', '$2b$12$fdVsW7/XB9DIQZ4M3zbYeuGgXAuyrBsBrbMFJELOf7u8CAvbDWIrO', 'admin'), -- the admin
- ('Kemi Okon',         'staff@kiosk.test', '$2b$12$YmqbVY/DgBaONsDT9RARmud9FEhwZ.jqaDOoIao6XkWBezcIxF.pm', 'staff'), -- catering staff
- ('Tunde Bakare',      'tunde@kiosk.test', '$2b$12$YmqbVY/DgBaONsDT9RARmud9FEhwZ.jqaDOoIao6XkWBezcIxF.pm', 'staff'); -- catering staff
+INSERT INTO staff (name, email, password_hash, role, is_owner) VALUES            -- add staff; only bcrypt hashes (cost 12) are stored, never passwords
+ ('Mrs. Bisi (Admin)', 'admin@kiosk.test', '$2b$12$fdVsW7/XB9DIQZ4M3zbYeuGgXAuyrBsBrbMFJELOf7u8CAvbDWIrO', 'admin', 1), -- the main admin (owner): approves sign-ups
+ ('Kemi Okon',         'staff@kiosk.test', '$2b$12$YmqbVY/DgBaONsDT9RARmud9FEhwZ.jqaDOoIao6XkWBezcIxF.pm', 'staff', 0), -- catering staff
+ ('Tunde Bakare',      'tunde@kiosk.test', '$2b$12$YmqbVY/DgBaONsDT9RARmud9FEhwZ.jqaDOoIao6XkWBezcIxF.pm', 'staff', 0); -- catering staff

@@ -8,7 +8,7 @@ const config = require('./config'); // settings
 
 function createApp() { // makes a fresh app
   const app = express(); // the app itself
-  if (config.trustProxy) app.set('trust proxy', 1); // behind Nginx etc.: read the real visitor IP (for rate limits)
+  app.set('trust proxy', config.trustProxy); // believe X-Forwarded-For only from trusted proxies (default: cloudflared on this PC), for fair rate limits
   app.use(helmet()); // safe headers + hides "X-Powered-By: Express"
   app.use(cors({ origin: config.corsOrigins.length ? config.corsOrigins : false })); // only listed websites (the phone app doesn't need CORS)
   app.use(express.json({ limit: '10kb' })); // read JSON bodies, but refuse anything bigger than 10 KB

@@ -30,6 +30,8 @@ import com.officialdev.eventkiosk.ui.guest.YourSeatScreen // guest seat
 import com.officialdev.eventkiosk.ui.staff.LiveOrdersScreen // staff list
 import com.officialdev.eventkiosk.ui.staff.OrderDetailScreen // staff detail
 import com.officialdev.eventkiosk.ui.staff.OrderResolvedScreen // staff done
+import com.officialdev.eventkiosk.ui.staff.SignUpScreen // ask for a staff/admin account
+import com.officialdev.eventkiosk.ui.staff.SignUpSentScreen // "request sent" screen
 import com.officialdev.eventkiosk.ui.staff.StaffLoginScreen // staff login
 import com.officialdev.eventkiosk.ui.theme.Kiosk // our colours
 import com.officialdev.eventkiosk.ui.theme.KioskTheme // our theme
@@ -59,6 +61,8 @@ fun KioskApp(vm: AppViewModel) { // picks which screen to show
             when (s) { // one line per screen
                 Screen.EnterCode -> EnterCodeScreen(vm) // first screen
                 Screen.StaffLogin -> StaffLoginScreen(vm) // staff login
+                Screen.SignUp -> SignUpScreen(vm) // create an account
+                is Screen.SignUpSent -> SignUpSentScreen(vm, s.name) // waiting for approval
                 Screen.YourSeat -> YourSeatScreen(vm) // guest seat
                 Screen.Menu -> MenuScreen(vm) // guest menu
                 Screen.ConfirmOrder -> ConfirmOrderScreen(vm) // guest confirm

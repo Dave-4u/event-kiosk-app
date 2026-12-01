@@ -57,6 +57,40 @@ class ApiTest { // tests the client against a pretend server
         } // end of try/catch
     } // end of test
 
+    @Test fun signUpSendsRoleAndNeverExpectsATokenBack() = runTest { // create account
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"status":"pending","message":"Thanks! Your request was sent."}""")) // 202 answer
+        val r = api.signUp("Chioma Eze", "chioma@kiosk.test", "Waiter2026Ok", "staff") // sign up
+        assertEquals("pending", r.status) // waiting
+        val req = server.takeRequest() // what we sent
+        assertEquals("/api/auth/signup", req.path) // right address
+        val body = req.body.readUtf8() // the body text
+        assertTrue(body, body.contains(""""role":"staff"""") && body.contains(""""email":"chioma@kiosk.test"""")) // right role and email
+    } // end of test
+
+    @Test fun pendingLoginShowsTheWaitingMessage() = runTest { // signed up but not approved yet
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Your account is waiting for approval. You can sign in once the main admin approves it.","status":"pending"}""")) // 403
+        try { api.staffLogin("chioma@kiosk.test", "Waiter2026Ok"); fail("should throw") } catch (e: ApiException) { // must throw
+            assertEquals(403, e.code) // forbidden
+            assertTrue(e.message!!.contains("waiting for approval")) // the kind message reaches the screen
+        } // end of try/catch
+    } // end of test
+
+    @Test fun ownerReadsRequestsAndApproves() = runTest { // the main admin's buttons
+        api.token = "owner" // pretend the main admin is signed in
+        server.enqueue(MockResponse().setBody("""[{"id":7,"name":"Ifeanyi Obi","email":"ifeanyi@kiosk.test","role":"admin","status":"pending","isOwner":false,"createdAt":"2026-12-01 15:04:10"}]""")) // list
+        server.enqueue(MockResponse().setBody("""{"id":7,"name":"Ifeanyi Obi","email":"ifeanyi@kiosk.test","role":"admin","status":"approved","isOwner":false}""")) // approve answer
+        val list = api.pendingAccounts() // load requests
+        assertEquals("2026-12-01 15:04", list.first().askedOn) // friendly time
+        assertTrue(list.first().isAdmin) // asked to be admin
+        val u = api.approveAccount(7) // approve
+        assertEquals("approved", u.status) // done
+        assertEquals("/api/admin/accounts/pending", server.takeRequest().path) // first call
+        val second = server.takeRequest() // second call
+        assertEquals("/api/admin/accounts/7/approve", second.path) // right address
+        assertEquals("POST", second.method) // POST
+        assertEquals("Bearer owner", second.getHeader("Authorization")) // token sent
+    } // end of test
+
     @Test fun noServerGivesFriendlyMessage() = runTest { // server is off
         server.shutdown() // turn it off
         try { api.guestMenu(); fail("should throw") } catch (e: ApiException) { // must throw

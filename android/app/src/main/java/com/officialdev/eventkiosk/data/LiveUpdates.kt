@@ -5,7 +5,7 @@ import io.socket.client.Socket // one live connection
 
 /**
  * Keeps one Socket.IO connection open to the server.
- * The server pushes "order:new", "order:updated" and "menu:changed", and we hand them to the app.
+ * The server pushes "order:new", "order:updated", "menu:changed" and (to the main admin only) "account:new" / "account:updated".
  */
 class LiveUpdates { // start of the class
     private var socket: Socket? = null // the open connection (null when signed out)
@@ -13,6 +13,8 @@ class LiveUpdates { // start of the class
     var onOrderNew: (Order) -> Unit = {} // called when a new order arrives (staff)
     var onOrderUpdated: (Order) -> Unit = {} // called when an order changes status
     var onMenuChanged: (MenuItem) -> Unit = {} // called when a menu item is switched on/off or added
+    var onAccountNew: (User) -> Unit = {} // called when someone signs up (main admin only)
+    var onAccountUpdated: (User) -> Unit = {} // called when a sign-up is approved or rejected (main admin only)
     var onConnectionChanged: (Boolean) -> Unit = {} // called with true/false when we connect/disconnect
 
     fun connect(baseUrl: String, token: String) { // opens the live connection
@@ -27,6 +29,8 @@ class LiveUpdates { // start of the class
         s.on("order:new") { args -> parse<Order>(args)?.let(onOrderNew) } // new order pushed by the server
         s.on("order:updated") { args -> parse<Order>(args)?.let(onOrderUpdated) } // order status changed
         s.on("menu:changed") { args -> parse<MenuItem>(args)?.let(onMenuChanged) } // menu changed
+        s.on("account:new") { args -> parse<User>(args)?.let(onAccountNew) } // a new sign-up request
+        s.on("account:updated") { args -> parse<User>(args)?.let(onAccountUpdated) } // a request was approved/rejected
         s.connect() // open it
         socket = s // remember it
     } // end of connect

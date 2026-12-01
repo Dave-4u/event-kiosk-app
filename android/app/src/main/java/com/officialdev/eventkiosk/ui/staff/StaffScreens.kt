@@ -78,6 +78,11 @@ fun StaffLoginScreen(vm: AppViewModel) { // staff and admin sign in here
             PrimaryButton("Sign in", onClick = { vm.staffSignIn(email, password) }, loading = vm.busy) // sign in
             Spacer(Modifier.height(10.dp)) // gap
             Text("Admins use this same screen.", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // hint
+            Spacer(Modifier.height(28.dp)) // gap
+            KioskCard(onClick = { vm.go(Screen.SignUp) }, modifier = Modifier.testTag("createAccount")) { // card that opens sign-up
+                Text("New to the team?", style = MaterialTheme.typography.titleMedium) // title
+                Text("Create an account → the main admin will approve it", style = MaterialTheme.typography.bodyMedium, color = Kiosk.Orange) // link
+            } // end of KioskCard
         } // end of form
     } // end of page
 } // end of StaffLoginScreen

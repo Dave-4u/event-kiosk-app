@@ -28,6 +28,15 @@ function readFlag(env, name, fallback) { // reads a yes/no setting such as DB_SS
   throw new Error(`${name} must be true or false (got "${env[name]}").`); // anything else is a typo, so stop and say so
 } // end of readFlag
 
+function readTrustProxy(raw) { // works out which proxies we believe about the visitor's real IP address
+  const v = String(raw ?? '').trim().toLowerCase(); // the TRUST_PROXY value as lower-case text
+  if (v === '') return 'loopback'; // default: only believe a proxy running on THIS computer (like cloudflared), never strangers
+  if (['0', 'false', 'no', 'off'].includes(v)) return false; // switched off: use the direct connection's IP
+  if (v === 'true') throw new Error('TRUST_PROXY=true would let anyone fake their IP. Use loopback, or the number of proxies (e.g. 1).'); // too trusting
+  if (/^\d+$/.test(v)) return Number(v); // a number = how many proxies sit in front of us (e.g. 1 for Nginx)
+  return v; // a named list like "loopback" or "loopback, 10.0.0.0/8" (Express understands these)
+} // end of readTrustProxy
+
 function buildDbConfig(env) { // works out how to connect to MySQL from the .env values
   const host = env.DB_HOST || '127.0.0.1'; // the database computer (this one by default)
   const isLocal = LOCAL_HOSTS.includes(host.trim().toLowerCase()); // is the database on this same computer?
@@ -52,15 +61,18 @@ function buildDbConfig(env) { // works out how to connect to MySQL from the .env
 module.exports = { // share these settings with the rest of the server
   isProduction, // so the error handler knows whether to hide details
   port: Number(process.env.PORT || 4000), // which port the server listens on (4000 if not set)
+  host: process.env.HOST || '0.0.0.0', // which network to listen on (0.0.0.0 = Wi-Fi too, 127.0.0.1 = this PC / the tunnel only)
   jwtSecret, // the token signing key worked out above
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h', // tokens die after 8 hours (about one event shift)
   bcryptRounds: Math.max(12, Number(process.env.BCRYPT_ROUNDS || 12)), // password hashing strength, never below 12
   corsOrigins, // which websites may call the API from a browser
-  trustProxy: process.env.TRUST_PROXY === '1', // set to 1 when running behind a proxy like Nginx, so real IPs are seen
+  readTrustProxy, // shared so tests can check the proxy setting
+  trustProxy: readTrustProxy(process.env.TRUST_PROXY), // behind cloudflared/Nginx: read the real visitor IP so rate limits are per person
   rateLimit: { // limits that slow down people trying to guess passwords or codes
     windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 15 * 60 * 1000), // the time window: 15 minutes
     loginMax: Number(process.env.RATE_LIMIT_LOGIN_MAX || 10), // max staff/admin login attempts per IP per window
     codeMax: Number(process.env.RATE_LIMIT_CODE_MAX || 20), // max invite-code attempts per IP per window
+    signupMax: Number(process.env.RATE_LIMIT_SIGNUP_MAX || 5), // max "create account" requests per IP per window
   }, // end of rateLimit
   buildDbConfig, // shared so tests can check the database options
   db: buildDbConfig(process.env), // how to reach MySQL (worked out by buildDbConfig above)

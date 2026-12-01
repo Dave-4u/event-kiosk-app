@@ -26,6 +26,7 @@ function attach(httpServer) { // starts Socket.IO on the same server/port as the
   io.on('connection', (socket) => { // a phone has connected successfully
     const u = socket.user; // who it is (from the token)
     if (u.role === 'staff' || u.role === 'admin') socket.join('staff'); // staff hear about all orders
+    if (u.role === 'admin' && u.owner === true) socket.join('owner'); // only the main admin hears about new sign-up requests
     if (u.role === 'guest') socket.join(`guest:${u.id}`); // a guest only hears about their own
     socket.emit('hello', { role: u.role }); // say hi so the app knows it is connected
   }); // end of connection handler
@@ -49,4 +50,14 @@ function menuChanged(item) { // call this after a menu item is added or switched
   io.emit('menu:changed', item); // everyone connected gets the new menu item info
 } // end of menuChanged
 
-module.exports = { attach, orderCreated, orderUpdated, menuChanged }; // share the functions
+function accountRequested(account) { // call this after someone signs up (their account is "pending")
+  if (!io) return; // Socket.IO not started
+  io.to('owner').emit('account:new', account); // only the main admin's phone gets it (name, email, role; never a password)
+} // end of accountRequested
+
+function accountUpdated(account) { // call this after the main admin approves or rejects someone
+  if (!io) return; // Socket.IO not started
+  io.to('owner').emit('account:updated', account); // keeps the list right if the main admin has two phones open
+} // end of accountUpdated
+
+module.exports = { attach, orderCreated, orderUpdated, menuChanged, accountRequested, accountUpdated }; // share the functions

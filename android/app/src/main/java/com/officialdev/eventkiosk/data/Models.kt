@@ -67,7 +67,22 @@ data class Order( // one order
 } // end of Order
 
 @Serializable // can be read from JSON
-data class User(val id: Int, val name: String, val email: String = "", val role: String) // a staff or admin account (never a password)
+data class User( // a staff or admin account (never a password)
+    val id: Int, // their number in the database
+    val name: String, // their name
+    val email: String = "", // their sign-in email
+    val role: String, // "staff" or "admin"
+    val isOwner: Boolean = false, // true only for the main admin, who approves sign-ups
+    val status: String = "approved", // "pending", "approved" or "rejected"
+    val createdAt: String = "", // when they signed up, like "2026-12-01 15:04:10"
+) { // start of extra helpers
+    val isAdmin: Boolean get() = role == "admin" // quick check used by the screens
+    val firstName: String get() = name.trim().split(" ").firstOrNull().orEmpty() // "Chioma Eze" -> "Chioma"
+    val askedOn: String get() = if (createdAt.length >= 16) createdAt.substring(0, 16) else createdAt // "2026-12-01 15:04"
+} // end of User
+
+@Serializable // can be read from JSON
+data class SignUpReply(val status: String = "pending", val message: String = "") // what the server says after "Create account"
 
 @Serializable // can be read from JSON
 data class Stats( // the admin dashboard numbers

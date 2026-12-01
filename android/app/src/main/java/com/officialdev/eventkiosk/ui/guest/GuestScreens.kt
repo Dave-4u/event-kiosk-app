@@ -131,12 +131,20 @@ fun ServerDialog(vm: AppViewModel, onClose: () -> Unit) { // pop-up to change th
         text = { // body
             Column { // stack
                 Text( // help text
-                    "Emulator: http://10.0.2.2:4000\nReal phone: your computer's Wi-Fi address, like http://192.168.0.5:4000", // examples
+                    "From anywhere: the tunnel link, like https://word-word-word.trycloudflare.com\nSame Wi-Fi: your computer's address, like http://192.168.0.5:4000", // examples
                     style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, // small grey
                 ) // end of Text
                 Spacer(Modifier.height(12.dp)) // gap
-                KioskField(url, { url = it; bad = false }, "Server address") // the box
+                KioskField(url, { url = it; bad = false }, "Server address", Modifier.testTag("serverField")) // the box
                 if (bad) Text("That address doesn't look right.", color = Kiosk.Red, style = MaterialTheme.typography.bodySmall) // error line
+                if (url.trim() != vm.defaultServerUrl) { // only offer this when it would change something
+                    Spacer(Modifier.height(8.dp)) // gap
+                    Text( // small link back to the address built into the app
+                        "Use the built-in address (${vm.defaultServerUrl})", // shows which one
+                        style = MaterialTheme.typography.labelSmall, color = Kiosk.Orange, // orange = tappable
+                        modifier = Modifier.clickable { vm.resetServer(); onClose() }, // save it and close
+                    ) // end of Text
+                } // end of reset link
             } // end of Column
         }, // end of body
         confirmButton = { // Save

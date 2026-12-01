@@ -37,5 +37,18 @@ class ModelsTest { // tests for reading server data
         assertEquals("https://kiosk.example.com", ServerUrl.normalize("https://kiosk.example.com")) // keeps https
         assertNull(ServerUrl.normalize("")) // empty refused
         assertNull(ServerUrl.normalize("http://my server")) // spaces refused
+        assertEquals("https://calm-river-demo.trycloudflare.com", ServerUrl.normalize("calm-river-demo.trycloudflare.com/")) // tunnel link: https added
+        assertEquals("http://localhost:4000", ServerUrl.normalize("localhost:4000")) // own computer: http
+        assertEquals("http://my-pc", ServerUrl.normalize("my-pc")) // local name: http
+    } // end of test
+
+    @Test fun signUpFormIsCheckedLikeTheServer() { // the phone-side check
+        assertNull(AppViewModel.signUpProblem("Chioma Eze", "chioma@kiosk.test", "Waiter2026Ok", "Waiter2026Ok")) // good
+        assertEquals("What's your name?", AppViewModel.signUpProblem(" ", "c@k.test", "Waiter2026Ok", "Waiter2026Ok")) // no name
+        assertEquals("That email doesn't look right.", AppViewModel.signUpProblem("C", "nope", "Waiter2026Ok", "Waiter2026Ok")) // bad email
+        assertEquals("The password must be at least 10 characters.", AppViewModel.signUpProblem("C", "c@k.test", "short1", "short1")) // short
+        assertEquals("The password must contain at least one number.", AppViewModel.signUpProblem("C", "c@k.test", "NoNumbersHere", "NoNumbersHere")) // no digit
+        assertEquals("The password must contain at least one letter.", AppViewModel.signUpProblem("C", "c@k.test", "1234567890", "1234567890")) // no letter
+        assertEquals("The two passwords don't match.", AppViewModel.signUpProblem("C", "c@k.test", "Waiter2026Ok", "Waiter2026OK")) // typo
     } // end of test
 } // end of ModelsTest

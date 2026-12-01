@@ -1,6 +1,6 @@
 {
   "name": "event-kiosk-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Event Kiosk API: Express + Socket.IO + MySQL",
   "main": "src/server.js",
   "directories": {
@@ -11,6 +11,7 @@
     "dev": "node --watch src/server.js",
     "db:setup": "node scripts/db-setup.js",
     "db:setup:clean": "node scripts/db-setup-clean.js",
+    "db:migrate": "node scripts/db-migrate.js",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "keywords": [],

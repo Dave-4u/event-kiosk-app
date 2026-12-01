@@ -32,6 +32,11 @@ class Api( // start of the class
     suspend fun staffLogin(email: String, password: String): StaffLogin = // staff/admin sign in
         post("/api/auth/login", buildJsonObject { put("email", email); put("password", password) }) // sent over the network only, never saved
 
+    suspend fun signUp(name: String, email: String, password: String, role: String): SignUpReply = post( // ask for a staff/admin account
+        "/api/auth/signup", // where
+        buildJsonObject { put("name", name); put("email", email); put("password", password); put("role", role) } // sent once, never saved on the phone
+    ) // end of signUp
+
     // ---------- guest ----------
     suspend fun me(): Guest = get("/api/guest/me") // my seat details
     suspend fun guestMenu(): List<MenuItem> = get("/api/guest/menu") // my event's menu
@@ -83,6 +88,10 @@ class Api( // start of the class
         "/api/admin/staff", // where
         buildJsonObject { put("name", name); put("email", email); put("password", password); put("role", role) } // what
     ) // end of addStaff
+
+    suspend fun pendingAccounts(): List<User> = get("/api/admin/accounts/pending") // sign-ups waiting for the main admin
+    suspend fun approveAccount(id: Int): User = post("/api/admin/accounts/$id/approve", JsonObject(emptyMap())) // say yes
+    suspend fun rejectAccount(id: Int): User = post("/api/admin/accounts/$id/reject", JsonObject(emptyMap())) // say no
 
     // ---------- plumbing ----------
     private suspend inline fun <reified T> get(path: String): T = decode(call("GET", path, null)) // GET and read JSON

@@ -112,9 +112,11 @@ test('--force wipes it: no demo rows, exactly one admin, password hashed and nev
   assert.match(r.out, /adaeze@example\.com/); // shows the admin email (made lower case)
   assert.ok(!r.out.includes(GOOD.ADMIN_PASSWORD)); // never shows the password
   for (const t of ['events', 'guests', 'menu_items', 'orders', 'order_items']) assert.equal(await count(t), 0, t); // no demo data at all
-  const [staff] = await pool.query('SELECT name, email, role, password_hash FROM staff'); // everyone in staff
+  const [staff] = await pool.query('SELECT name, email, role, status, is_owner, password_hash FROM staff'); // everyone in staff
   assert.equal(staff.length, 1); // only one person
   assert.equal(staff[0].role, 'admin'); // and they're the admin
+  assert.equal(staff[0].status, 'approved'); // who can sign in straight away
+  assert.equal(staff[0].is_owner, 1); // and is the main admin (the only one who approves sign-ups)
   assert.equal(staff[0].email, 'adaeze@example.com'); // with the right email
   assert.notEqual(staff[0].password_hash, GOOD.ADMIN_PASSWORD); // not stored as plain text
   assert.ok(bcrypt.getRounds(staff[0].password_hash) >= 12); // bcrypt cost 12 or more

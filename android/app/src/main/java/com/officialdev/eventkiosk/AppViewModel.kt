@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch // start a background job
 sealed interface Screen { // a closed list of screens
     data object EnterCode : Screen // first screen: type your invite code
     data object StaffLogin : Screen // staff/admin sign-in
+    data object SignUp : Screen // staff/admin: ask for an account
+    data class SignUpSent(val name: String) : Screen // "request sent, wait for approval"
     data object YourSeat : Screen // guest: welcome + table and seat
     data object Menu : Screen // guest: the menu
     data object ConfirmOrder : Screen // guest: check before sending
@@ -81,6 +83,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
     var adminOrders by mutableStateOf<List<Order>>(emptyList()); private set // orders (admin view)
     var adminOrderFilter by mutableStateOf<OrderStatus?>(null) // orders filter (null = all)
     var staffList by mutableStateOf<List<User>>(emptyList()); private set // the team
+    var pendingAccounts by mutableStateOf<List<User>>(emptyList()); private set // sign-ups waiting for the main admin
     var adminEventId by mutableStateOf<Int?>(null) // which event the Guests/Menu tabs show
 
     init { // runs once when the ViewModel is made
@@ -88,6 +91,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         live.onOrderNew = { o -> viewModelScope.launch { upsertOrder(o, isNew = true) } } // a new order arrived
         live.onOrderUpdated = { o -> viewModelScope.launch { upsertOrder(o, isNew = false) } } // an order changed
         live.onMenuChanged = { m -> viewModelScope.launch { menuChanged(m) } } // the menu changed
+        live.onAccountNew = { a -> viewModelScope.launch { accountRequested(a) } } // someone signed up (main admin only)
+        live.onAccountUpdated = { a -> viewModelScope.launch { accountDecided(a) } } // a request was handled (maybe on another phone)
     } // end of init
 
     // ---------- navigation ----------
@@ -118,6 +123,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
             } finally { busy = false } // hide spinners no matter what
         } // end of launch
     } // end of work
+
+    val defaultServerUrl: String get() = BuildConfig.DEFAULT_SERVER_URL // the address built into this copy of the app
+
+    fun resetServer() { // "Use the built-in address" in Server settings
+        updateServer(defaultServerUrl) // save the address this copy of the app was built with
+    } // end of resetServer
 
     fun updateServer(input: String): Boolean { // saves a new server address
         val url = ServerUrl.normalize(input) ?: return false // clean it up, or refuse
@@ -152,6 +163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
             live.connect(serverUrl, r.token) // open live updates
             if (r.user.role == "admin") { // admins go to the dashboard
                 resetTo(Screen.Admin); adminTab = AdminTab.Home; loadAdmin(AdminTab.Home) // open Home and load numbers
+                if (r.user.isOwner) pendingAccounts = api.pendingAccounts() // the main admin also sees who is waiting
             } else { // staff go to live orders
                 resetTo(Screen.LiveOrders); orders = api.staffOrders() // open the list and load it
             } // end of if
@@ -163,9 +175,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         api.token = null // forget the token
         guest = null; user = null // nobody signed in
         cart = Cart(); menu = emptyList(); myOrders = emptyList(); orders = emptyList() // clear guest + staff data
-        stats = Stats(); guests = emptyList(); adminOrders = emptyList(); staffList = emptyList() // clear admin data
+        stats = Stats(); guests = emptyList(); adminOrders = emptyList(); staffList = emptyList(); pendingAccounts = emptyList() // clear admin data
         resetTo(Screen.EnterCode) // back to the first screen
     } // end of signOut
+
+    fun signUp(name: String, email: String, password: String, again: String, role: String) { // "Send request" on the sign-up screen
+        val problem = signUpProblem(name, email, password, again) // check on the phone first, for a quick answer
+        if (problem != null) { say(problem); return } // explain what to fix
+        work { // talk to the server
+            api.signUp(name.trim(), email.trim(), password, role) // the server hashes the password and saves the request as "pending"
+            stack.removeAll { it == Screen.SignUp } // close the form (the typed password goes with it)
+            go(Screen.SignUpSent(name.trim())) // show the "request sent" screen
+        } // end of work
+    } // end of signUp
 
     // ---------- guest ----------
     fun refreshMenu() = work { menu = api.guestMenu() } // reload the menu
@@ -266,7 +288,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         if (events.isEmpty() || tab == AdminTab.Events) events = api.events() // events are needed by several tabs
         if (adminEventId == null) adminEventId = events.firstOrNull()?.id // pick the first event by default
         when (tab) { // tab-specific data
-            AdminTab.Home -> stats = api.stats() // dashboard numbers
+            AdminTab.Home -> { // dashboard
+                stats = api.stats() // dashboard numbers
+                if (user?.isOwner == true) pendingAccounts = api.pendingAccounts() // and the "waiting to join" nudge
+            } // end of Home
             AdminTab.Events -> Unit // already loaded above
             AdminTab.Guests -> guests = api.guests(adminEventId) // guests of the chosen event
             AdminTab.Menu -> adminMenu = api.adminMenu(adminEventId) // menu of the chosen event
@@ -317,7 +342,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         } // end of work
     } // end of addMenuItem
 
-    fun openStaff() { go(Screen.AdminStaff); work { staffList = api.staffList() } } // open the Staff screen and load it
+    fun openStaff() { // open the Staff screen and load it
+        go(Screen.AdminStaff) // show it
+        work { // talk to the server
+            staffList = api.staffList() // the team
+            if (user?.isOwner == true) pendingAccounts = api.pendingAccounts() // and, for the main admin, who's waiting
+        } // end of work
+    } // end of openStaff
+
+    fun approve(a: User) = work { // "Approve" on a request
+        val u = api.approveAccount(a.id) // tell the server
+        pendingAccounts = pendingAccounts.filter { it.id != u.id } // take it off the waiting list
+        staffList = (staffList.filter { it.id != u.id } + u).sortedWith(compareBy({ !it.isOwner }, { it.role }, { it.name })) // add to the team
+        say("${u.firstName} is in! They can sign in now.", error = false) // good news
+    } // end of approve
+
+    fun reject(a: User) = work { // "Reject" on a request (after the "are you sure?" box)
+        val u = api.rejectAccount(a.id) // tell the server
+        pendingAccounts = pendingAccounts.filter { it.id != u.id } // take it off the waiting list
+        say("Request from ${u.firstName} turned down.", error = false) // calm confirmation
+    } // end of reject
+
+    private fun accountRequested(a: User) { // live: someone just signed up
+        if (user?.isOwner != true) return // only the main admin cares (the server only sends it to them anyway)
+        pendingAccounts = pendingAccounts.filter { it.id != a.id } + a // add to the end of the waiting list
+        say("${a.firstName} wants to join as ${if (a.isAdmin) "an admin" else "staff"}. Check Staff to approve.", error = false) // friendly ping
+    } // end of accountRequested
+
+    private fun accountDecided(a: User) { // live: a request was approved/rejected (maybe from another phone)
+        pendingAccounts = pendingAccounts.filter { it.id != a.id } // it's no longer waiting
+        if (a.status == "approved" && staffList.isNotEmpty() && staffList.none { it.id == a.id }) staffList = staffList + a // show them in the team
+    } // end of accountDecided
 
     fun addStaff(name: String, email: String, password: String, admin: Boolean, done: () -> Unit) = work { // "Save" on new staff
         val u = api.addStaff(name, email, password, if (admin) "admin" else "staff") // the server hashes the password
@@ -327,4 +382,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
     } // end of addStaff
 
     override fun onCleared() { live.disconnect() } // app closing: close the live connection
+
+    companion object { // checks that don't need the app running (easy to unit test)
+        private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$") // something@something.something
+
+        /** What's wrong with a sign-up form, in plain words, or null if it looks fine. Same password rule as the server. */
+        fun signUpProblem(name: String, email: String, password: String, again: String): String? = when { // first problem wins
+            name.isBlank() -> "What's your name?" // no name
+            !EMAIL.matches(email.trim()) -> "That email doesn't look right." // bad email
+            password.length < 10 -> "The password must be at least 10 characters." // too short
+            password.length > 200 -> "The password is too long (200 characters max)." // too long
+            password.none { it in 'a'..'z' || it in 'A'..'Z' } -> "The password must contain at least one letter." // needs a letter (A-Z, like the server)
+            password.none { it in '0'..'9' } -> "The password must contain at least one number." // needs a number (0-9, like the server)
+            password != again -> "The two passwords don't match." // typo guard
+            else -> null // all good
+        } // end of signUpProblem
+    } // end of companion
 } // end of AppViewModel
