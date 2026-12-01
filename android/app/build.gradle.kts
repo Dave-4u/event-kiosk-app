@@ -13,8 +13,8 @@ android { // Android settings
         applicationId = "com.officialdev.eventkiosk" // the app's unique id on a phone
         minSdk = 26 // works on Android 8.0 and newer
         targetSdk = 35 // tested for Android 15 behaviour
-        versionCode = 2 // internal version number (must go up for every new APK you share)
-        versionName = "1.1.0" // version people see
+        versionCode = 3 // internal version number (must go up for every new APK you share)
+        versionName = "1.2.0" // version people see
         // Default server address, set in android/gradle.properties as kioskServerUrl (e.g. your Cloudflare tunnel link).
         // People can still change it in the app (tap "Server settings" on the first screen).
         val serverUrl = (project.findProperty("kioskServerUrl") as String?)?.trim()?.trimEnd('/')?.ifEmpty { null } ?: "http://10.0.2.2:4000" // the property, or the emulator address
