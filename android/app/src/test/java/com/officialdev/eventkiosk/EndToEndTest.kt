@@ -309,6 +309,31 @@ class EndToEndTest { // start of the class
         assertEquals(null, store.load()) // forgotten
     } // end of test
 
+    @Test fun j_dashboardComplaintBannerFollowsLiveUpdates() { // v1.3.1 (Dave's bug 2): no refresh needed
+        val emeka = guestToken("DSJE-8WM4") // Emeka on his own phone
+        val placed = api("POST", "/api/guest/orders", """{"items":[{"menuItemId":1,"qty":1}]}""", emeka) // he orders
+        val id = placed.getInt("id") // its number
+        val staff = staffToken() // Kemi on her phone
+        api("POST", "/api/staff/orders/$id/take", "{}", staff) // she takes it
+        api("POST", "/api/staff/orders/$id/resolve", "{}", staff) // and resolves it (1.3 saves her as the resolver)
+        adminSignIn() // Dave opens the dashboard
+        waitVm { vm.stats.latest.any { it.id == id } } // the order is in Latest activity
+        val before = vm.stats.openComplaints // complaints already waiting (normally 0)
+        api("POST", "/api/guest/orders/$id/complaint", """{"message":"It was cold"}""", emeka) // Emeka complains on his phone
+        waitVm { vm.stats.openComplaints == before + 1 } // the count went up live
+        rule.waitUntilAtLeastOneExists(hasTestTagCompat("complaintBanner"), 10_000) // and the pink banner is on screen
+        shot("26-dashboard-complaint-live") // screenshot
+        api("POST", "/api/staff/orders/$id/rectify", "{}", staff) // Kemi sorts it on her phone
+        waitVm { vm.stats.openComplaints == before } // the count went back down live, nobody tapped refresh
+        waitVm { vm.stats.latest.first { it.id == id }.complaint?.fixedBy?.name == "Kemi Okon" } // the row knows who sorted it
+        waitText("Sorted by Kemi Okon") // and says so on screen
+        assertEquals("Kemi Okon", vm.stats.latest.first { it.id == id }.resolvedBy?.name) // a 1.3 resolve always records the resolver
+        if (before == 0) assertEquals(0, rule.onAllNodes(hasTestTagCompat("complaintBanner")).fetchSemanticsNodes().size) // banner gone
+        shot("27-dashboard-complaint-sorted") // screenshot
+    } // end of test
+
+    private fun hasTestTagCompat(tag: String) = androidx.compose.ui.test.hasTestTag(tag) // finds a node by its test tag
+
     private object TestSealer : com.officialdev.eventkiosk.data.Sealer { // a stand-in lock for tests only
         override fun seal(plain: String) = plain.reversed() // "lock"
         override fun open(sealed: String) = sealed.reversed() // "unlock"

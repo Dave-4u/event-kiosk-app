@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() { // the one and only Android screen; C
         openInviteFrom(intent) // if we were opened from an invite link, sign the guest in
     } // end of onCreate
 
+    override fun onResume() { // v1.3.1: the app came back to the front (or just opened)
+        super.onResume() // let Android do its part
+        vm.onAppResumed() // retry an unanswered sign-in check, and refresh the admin numbers
+    } // end of onResume
+
     override fun onNewIntent(intent: Intent) { // the app was already open and someone tapped an invite link
         super.onNewIntent(intent) // let Android do its part
         setIntent(intent) // remember this as the current intent

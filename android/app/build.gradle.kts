@@ -13,8 +13,8 @@ android { // Android settings
         applicationId = "com.officialdev.eventkiosk" // the app's unique id on a phone
         minSdk = 26 // works on Android 8.0 and newer
         targetSdk = 35 // tested for Android 15 behaviour
-        versionCode = 4 // v1.3: bumped so phones accept the update over 1.2.0
-        versionName = "1.3.0" // v1.3: stay signed in, menu sections, complaints, admin controls
+        versionCode = 5 // v1.3.1: bumped so phones accept the update over 1.3.0
+        versionName = "1.3.1" // v1.3.1: sign-in survives a Keystore failure or ngrok noise; complaint banner updates live
         // Default server address, set in android/gradle.properties as kioskServerUrl (e.g. your Cloudflare tunnel link).
         // People can still change it in the app (tap "Server settings" on the first screen).
         val serverUrl = (project.findProperty("kioskServerUrl") as String?)?.trim()?.trimEnd('/')?.ifEmpty { null } ?: "http://10.0.2.2:4000" // the property, or the emulator address

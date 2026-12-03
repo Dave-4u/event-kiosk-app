@@ -144,7 +144,7 @@ data class GuestLogin(val token: String, val guest: Guest) // what the server se
 data class StaffLogin(val token: String, val user: User) // what the server sends after a good staff login
 
 @Serializable // can be read from JSON
-data class ApiErrorBody(val error: String = "") // the server's error shape: { "error": "..." }
+data class ApiErrorBody(val error: String = "", val ended: Boolean = false) // the server's error shape: { "error": "...", "ended": true } (v1.3.1 reads "ended")
 
 @Serializable // can be read from JSON
 data class NewCode(val id: Int, val inviteCode: String) // a guest's fresh invite code

@@ -28,7 +28,10 @@ test, and all of them pass (see "Test results" at the bottom).
   can't open admin pages). A guest token stops working when the guest is deleted or gets a **New code**. The live-update
   connection is checked the same way, and the server closes it straight away when one of those things happens.
 - **On the phone (since 1.3)** the saved sign-in (token and name, never a password) is locked with AES-256-GCM using a key
-  kept in Android's Keystore, in a private file that isn't backed up. If the phone has no working Keystore, nothing is saved.
+  kept in Android's Keystore, in a private file that isn't backed up. Since 1.3.1, if the phone's Keystore can't lock or
+  unlock it, the sign-in is kept unlocked in that same app-private, not-backed-up file, so people aren't signed out.
+  Other apps can't read that file on a normal (not rooted) phone. Passwords are never saved. The app only signs out when
+  our own server answers 401 (or `"ended": true`), so a fake web page or proxy can't sign anyone out.
 - The token is checked on **every protected request** and on the **live-update (Socket.IO) connection**. Only the HS256
   method is accepted, so tricks like `alg: none` don't work.
 - **Roles are enforced.** A guest calling staff or admin pages, or staff calling admin pages, gets **403 Forbidden**.

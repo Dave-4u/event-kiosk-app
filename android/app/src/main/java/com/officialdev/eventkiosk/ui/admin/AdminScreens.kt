@@ -1,5 +1,6 @@
 package com.officialdev.eventkiosk.ui.admin // the admin's screens
 
+import androidx.compose.ui.text.style.TextAlign // v1.3.1: centres the app-version line
 import androidx.compose.foundation.background // paint a background
 import androidx.compose.foundation.clickable // tappable
 import androidx.compose.foundation.horizontalScroll // sideways scrolling
@@ -191,7 +192,7 @@ private fun DashboardTab(vm: AppViewModel) { // numbers + latest activity
         if (s.openComplaints > 0) { // v1.3: guests are waiting on a complaint
             item { // a soft red nudge
                 Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) { // spacing
-                    KioskCard(background = Kiosk.RedSoft, onClick = { vm.openActivity() }) { // tap to see them in Activity
+                    KioskCard(background = Kiosk.RedSoft, onClick = { vm.openActivity() }, modifier = Modifier.testTag("complaintBanner")) { // tap to see them in Activity (v1.3.1: tag for tests)
                         Text(if (s.openComplaints == 1) "1 guest complaint is waiting" else "${s.openComplaints} guest complaints are waiting", style = MaterialTheme.typography.titleMedium) // headline
                         Text("The staff who resolved them have been told. Tap to see who →", style = MaterialTheme.typography.bodyMedium, color = Kiosk.Red) // link
                     } // end of KioskCard
@@ -210,6 +211,13 @@ private fun DashboardTab(vm: AppViewModel) { // numbers + latest activity
         items(s.latest, key = { it.id }) { o -> // each recent order
             Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { OrderRow(o) { vm.openAdminOrder(o.id) } } // its row (v1.3: tap for who took and resolved it)
         } // end of items
+        item { // v1.3.1: which app version this phone runs, so it's easy to check an update went in
+            Text( // small grey line at the very bottom
+                "Event Kiosk app ${com.officialdev.eventkiosk.BuildConfig.VERSION_NAME}", // e.g. "Event Kiosk app 1.3.1"
+                style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted, // quiet
+                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("appVersion"), textAlign = TextAlign.Center, // centred
+            ) // end of Text
+        } // end of item
     } // end of LazyColumn
 } // end of DashboardTab
 
@@ -240,8 +248,18 @@ private fun OrderRow(o: Order, onClick: (() -> Unit)? = null) { // one order lin
             } // end of Column
         } // end of Row
         if (o.orderStatus == OrderStatus.RESOLVED) { // v1.3: who resolved it, right on the row
-            Text("Resolved by ${o.resolvedLabel}", style = MaterialTheme.typography.labelSmall, color = if (o.resolvedBy != null) Kiosk.Green else Kiosk.Muted, modifier = Modifier.padding(top = 6.dp)) // "Not recorded" for older orders
+            Text( // v1.3.1: clearer wording for orders resolved before 1.3 (we never guess a name)
+                if (o.resolvedBy != null) "Resolved by ${o.resolvedLabel}" else "Resolved by: not recorded (before v1.3)", // which text
+                style = MaterialTheme.typography.labelSmall, color = if (o.resolvedBy != null) Kiosk.Green else Kiosk.Muted, modifier = Modifier.padding(top = 6.dp), // small
+            ) // end of Text
         } // end of resolver line
+        o.complaint?.let { c -> // v1.3.1: what happened to the guest's complaint, right on the row
+            Text( // one small line
+                if (c.isOpen) "Complaint waiting: \"${c.message}\"" else "Sorted by ${c.fixedBy?.name?.takeIf { it.isNotBlank() } ?: "the team"}", // open, or who sorted it
+                style = MaterialTheme.typography.labelSmall, color = if (c.isOpen) Kiosk.Red else Kiosk.Green, maxLines = 1, // red while waiting, green once sorted
+                modifier = Modifier.padding(top = 2.dp).testTag("complaintLine-${o.id}"), // tag for tests
+            ) // end of Text
+        } // end of complaint line
     } // end of KioskCard
 } // end of OrderRow
 
@@ -597,7 +615,7 @@ fun AdminActivityScreen(vm: AppViewModel) { // start of AdminActivityScreen
             items(vm.activity, key = { it.id }) { o -> OrderRow(o) { vm.openAdminOrder(o.id) } } // each order
             item { // a quiet note about orders from before this version
                 Text( // the words
-                    "\"Not recorded\" means the order was resolved before this version of the app, which didn't save who resolved it.", // honest
+                    "\"Not recorded\" means the order was resolved before v1.3, which didn't save who resolved it. We never guess a name.", // honest (v1.3.1 wording)
                     style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, modifier = Modifier.padding(vertical = 12.dp), // small grey
                 ) // end of Text
             } // end of item

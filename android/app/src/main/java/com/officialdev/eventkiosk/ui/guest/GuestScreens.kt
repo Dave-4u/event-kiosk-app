@@ -126,7 +126,7 @@ fun EnterCodeScreen(vm: AppViewModel) { // the very first screen
         ) { // inside
             Icon(Icons.Filled.Settings, null, tint = Kiosk.Muted, modifier = Modifier.size(14.dp)) // gear icon
             Spacer(Modifier.width(6.dp)) // gap
-            Text("Server settings", style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted) // label
+            Text("Server settings · App ${com.officialdev.eventkiosk.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted, modifier = Modifier.testTag("appVersion")) // label (v1.3.1: plus the app version, e.g. "App 1.3.1")
         } // end of Row
     } // end of Column
     if (showServer) ServerDialog(vm) { showServer = false } // the pop-up, when open

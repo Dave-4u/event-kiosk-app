@@ -211,6 +211,18 @@ To turn on Android App Links (so `https://your-server/invite/...` opens the app 
 stable https domain, the APK's signing-certificate fingerprint in `ANDROID_CERT_SHA256`, and a rebuilt app.
 Until then, the `eventkiosk://` link and the orange button still work.
 
+## Version 1.3.1 (fixes from the second phone test)
+
+- **Staying signed in is sturdier.** If the phone's Keystore won't lock the saved sign-in, the app keeps it in its own
+  private file instead of dropping it. Web pages from ngrok or a proxy, server restarts and no Wi-Fi never sign you out
+  any more. Only our own server saying "your session ended" does.
+- **The pink complaint banner updates live** when a complaint is made or sorted. Dashboard rows show "Sorted by Name".
+- **Which version am I on?** The first screen shows "Server settings · App 1.3.1", and the admin dashboard shows
+  "Event Kiosk app 1.3.1" at the bottom. You can also check in Android Settings → Apps → Event Kiosk (version at the bottom).
+
+On your PC: `git pull`, then build and install the new app (1.3.1). The server didn't change, so no `npm install`,
+no `db:migrate` and no restart are needed. Sign in once on the new app, then leave and reopen it to check.
+
 ## What's new in 1.3, and updating your PC
 
 1.3 fixes the things you found testing on your phone:

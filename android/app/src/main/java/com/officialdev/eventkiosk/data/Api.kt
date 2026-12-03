@@ -16,7 +16,11 @@ import java.io.IOException // the error you get when the network fails
 import java.util.concurrent.TimeUnit // seconds, milliseconds, etc.
 
 /** An error with a message that is safe to show to people. */
-class ApiException(message: String, val code: Int = 0) : Exception(message) // code = HTTP status (0 = no answer)
+class ApiException( // a failed call, in words people understand
+    message: String, // what to show
+    val code: Int = 0, // HTTP status (0 = no answer)
+    val sessionEnded: Boolean = false, // v1.3.1: true ONLY when our own server clearly said "you're signed out" (not ngrok, a proxy or a web page)
+) : Exception(message) // end of ApiException
 
 /** Talks to the Node.js server over HTTP. One function per server address. */
 class Api( // start of the class
@@ -119,16 +123,20 @@ class Api( // start of the class
     suspend fun call(method: String, path: String, body: JsonElement?): String = withContext(Dispatchers.IO) { // network on a background thread
         val builder = Request.Builder().url(baseUrl.trimEnd('/') + path) // full address
         token?.let { builder.header("Authorization", "Bearer $it") } // add the login token if we have one
+        builder.header("ngrok-skip-browser-warning", "true") // v1.3.1: ask a free ngrok link to never put its "Visit Site" page in front of the app
         val reqBody = body?.toString()?.toRequestBody(JSON) // the JSON body, if any
         builder.method(method, reqBody) // GET/POST/PATCH/DELETE (v1.3 adds DELETE, which has no body)
         try { // the network can fail
             client.newCall(builder.build()).execute().use { res -> // send it and wait for the answer
                 val text = res.body?.string().orEmpty() // the answer as text
                 if (!res.isSuccessful) { // the server said no (4xx/5xx)
-                    val msg = runCatching { KioskJson.decodeFromString<ApiErrorBody>(text).error }.getOrNull() // its friendly message
+                    val body = runCatching { KioskJson.decodeFromString<ApiErrorBody>(text) }.getOrNull() // our server's JSON, or null for an HTML/proxy page
+                    val msg = body?.error // its friendly message
+                    val ours = !msg.isNullOrBlank() && res.header("ngrok-error-code") == null // v1.3.1: a real answer from our API, not an ngrok error page
                     throw ApiException( // turn it into our error
                         msg?.takeIf { it.isNotBlank() } ?: "Something went wrong (${res.code}). Please try again.", // message to show
                         res.code, // the status code
+                        sessionEnded = ours && (body?.ended == true || res.code == 401), // v1.3.1: sign out only on our own 401 / "ended": true
                     ) // end of throw
                 } // end of failure branch
                 text // success: hand back the text

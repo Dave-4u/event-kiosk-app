@@ -27,6 +27,7 @@ import com.officialdev.eventkiosk.data.SessionStore // v1.3: keeps people signed
 import com.officialdev.eventkiosk.data.Stats // dashboard numbers
 import com.officialdev.eventkiosk.data.User // staff/admin account
 import kotlinx.coroutines.CancellationException // "this job was stopped on purpose"
+import kotlinx.coroutines.delay // v1.3.1: wait a little before retrying a session check
 import kotlinx.coroutines.launch // start a background job
 
 /** Every screen the app can show. The back stack is just a list of these. */
@@ -96,6 +97,9 @@ class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloa
     var adminEventId by mutableStateOf<Int?>(null) // which event the Guests/Menu tabs show
     var activity by mutableStateOf<List<Order>>(emptyList()); private set // v1.3: the Activity list (newest change first)
 
+    private var sessionCheckPending = false // v1.3.1: true while the last check had no clear answer
+    private var sessionRetries = 0 // v1.3.1: how many quiet retries we've done in a row (declared before init so they're ready when restoreSession runs)
+
     init { // runs once when the ViewModel is made
         live.onConnectionChanged = { ok -> viewModelScope.launch { liveConnected = ok } } // update the "live" dot (on the main thread)
         live.onOrderNew = { o -> viewModelScope.launch { upsertOrder(o, isNew = true) } } // a new order arrived
@@ -157,14 +161,38 @@ class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloa
                         } // end of staff
                     } // end of staff/admin
                 } // end of when
+                sessionCheckPending = false // v1.3.1: checked; no retry needed
+                sessionRetries = 0 // start counting afresh next time
             } catch (e: ApiException) { // the server (or network) said no
-                if (e.code == 401 || e.code == 403) sessionEnded("Your session ended. Please sign in again.") // no longer allowed: sign out
-                else if (e.code == 0) Log.i("EventKiosk", "Offline at start; keeping the saved sign-in") // no network: stay signed in, try later
-                else Log.w("EventKiosk", "Session check failed: ${e.code}") // server trouble: keep the sign-in, don't scare anyone
+                if (e.sessionEnded) { // v1.3.1: our own server clearly said this sign-in is over (401 / "ended": true)
+                    Log.i("EventKiosk", "Server ended the session (${e.code})") // note why (no token)
+                    sessionEnded(e.message ?: "Your session ended. Please sign in again.") // sign out and say why
+                } else { // ngrok page, proxy, server restarting, no Wi-Fi, an older server without /api/auth/session...
+                    Log.w("EventKiosk", "Session check didn't get a clear answer (${e.code}); keeping the saved sign-in") // keep it
+                    retrySessionCheckLater() // try again in a little while
+                } // end of if
             } catch (e: CancellationException) { throw e } // stopped on purpose
-            catch (e: Exception) { Log.e("EventKiosk", "Session check crashed", e) } // never crash the app over this
+            catch (e: Exception) { // e.g. an HTML page where JSON was expected
+                Log.w("EventKiosk", "Session check got an odd answer; keeping the saved sign-in: ${e.javaClass.simpleName}") // keep it
+                retrySessionCheckLater() // try again in a little while
+            } // end of catch
         } // end of launch
     } // end of checkSession
+
+    private fun retrySessionCheckLater() { // v1.3.1: quiet retries: after 5 s, 15 s, 45 s, then on the next app resume
+        sessionCheckPending = true // remember to check again
+        if (sessionRetries >= 3) return // stop the timer; onAppResumed() will try again
+        val wait = 5_000L * Math.pow(3.0, sessionRetries.toDouble()).toLong() // 5 s, 15 s, 45 s
+        sessionRetries++ // count this one
+        viewModelScope.launch { delay(wait); if (sessionCheckPending && api.token != null) checkSession() } // try again if still needed
+    } // end of retrySessionCheckLater
+
+    /** v1.3.1: the app came back to the front. Retry a session check that didn't get an answer, and refresh the dashboard numbers. */
+    fun onAppResumed() { // called from MainActivity.onResume
+        if (api.token == null) return // nobody signed in
+        if (sessionCheckPending) { sessionRetries = 0; checkSession() } // try the check again now
+        else if (user?.isAdmin == true && screen == Screen.Admin) refreshStatsQuietly() // complaint banner and counts may have changed while away
+    } // end of onAppResumed
 
     private fun sessionEnded(reason: String) { // v1.3: the server ended this sign-in (suspended, deleted, removed, new code)
         if (guest == null && user == null) return // already signed out
@@ -190,7 +218,7 @@ class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloa
             busy = true // show spinners
             try { block() } catch (e: ApiException) { // the server (or network) said no
                 Log.w("EventKiosk", "Server said: ${e.code} ${e.message}") // note for developers (never contains passwords)
-                if (e.code == 401 && (guest != null || user != null)) { signOut(); say("Your session ended. Please sign in again.") } // token expired
+                if (e.sessionEnded && (guest != null || user != null)) { signOut(); say(e.message ?: "Your session ended. Please sign in again.") } // v1.3.1: only when OUR server says so, not ngrok/proxy noise
                 else say(e.message ?: "Something went wrong.") // show the server's friendly message
             } catch (e: CancellationException) { // the job was stopped on purpose
                 throw e // let it stop properly
@@ -352,7 +380,7 @@ class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloa
 
     fun rectify(id: Int) = work { // v1.3: "I've sorted it" on a complaint
         val o = api.rectify(id) // tell the server (it checks I'm the resolver, or an admin)
-        upsertOrder(o, false) // update every list
+        upsertOrder(o, false) // update every list (v1.3.1: this also takes the complaint off the dashboard banner)
         activity = activity.map { if (it.id == o.id) o else it } // and Activity
         say("Thanks! ${o.guest.name.split(" ").first()} can see it's been sorted.", error = false) // good news
     } // end of rectify
@@ -396,16 +424,29 @@ class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloa
             } // end of fixed check
         } // end of guest branch
         if (user != null) { // staff or admin
+            val known = orders.firstOrNull { it.id == o.id } ?: adminOrders.firstOrNull { it.id == o.id } // v1.3.1: the copy we had before, from any list
+                ?: stats.latest.firstOrNull { it.id == o.id } ?: activity.firstOrNull { it.id == o.id } // (the dashboard or Activity may be the only place it is)
+            val wasOpen = known?.hasOpenComplaint // v1.3.1: was a complaint waiting before? (null = we didn't have this order)
             val hadComplaint = orders.firstOrNull { it.id == o.id }?.hasOpenComplaint == true // v1.3: did we already know about a complaint?
             orders = merge(orders) // update the staff list
             if (!hadComplaint && o.hasOpenComplaint && myComplaints.any { it.id == o.id }) { // v1.3: a new complaint for ME to sort
                 say("${o.guest.name.split(" ").first()} at Table ${o.guest.table} says ${o.number} wasn't right: \"${o.complaint?.message}\"") // red banner so it's noticed
             } // end of complaint ping
+            if (wasOpen == true && !o.hasOpenComplaint && message?.contains(o.number) == true && message?.contains("wasn't right") == true) message = null // v1.3.1: that complaint is sorted, so hide its old red banner
             if (activity.any { it.id == o.id }) activity = listOf(o) + activity.filter { it.id != o.id } // v1.3: Activity: most recent change on top
             if (user?.role == "admin") { // admin extras
                 adminOrders = merge(adminOrders) // orders tab
-                stats = stats.copy(latest = merge(stats.latest).take(5)) // latest activity
-                if (isNew) refreshStatsQuietly() // update the numbers too
+                val delta = when { // v1.3.1: how the open-complaint count changes because of this update
+                    wasOpen == false && o.hasOpenComplaint -> 1 // a complaint was just made
+                    wasOpen == true && !o.hasOpenComplaint -> -1 // a complaint was just sorted
+                    else -> 0 // no change we can be sure of
+                } // end of when
+                stats = stats.copy( // update the dashboard at once, no refresh button needed
+                    latest = merge(stats.latest).take(5), // latest activity
+                    openComplaints = (stats.openComplaints + delta).coerceAtLeast(0), // v1.3.1: the pink banner follows straight away
+                ) // end of copy
+                val complaintChanged = delta != 0 || (wasOpen == null && o.complaint != null) // v1.3.1: changed, or an order we didn't have with a complaint
+                if (isNew || complaintChanged) refreshStatsQuietly() // then confirm the exact numbers from the server, quietly
             } // end of admin branch
             if (isNew && user?.role == "staff") { // staff get a friendly ping
                 say("New order ${o.number} from Table ${o.guest.table}, Seat ${o.guest.seat}", error = false) // banner

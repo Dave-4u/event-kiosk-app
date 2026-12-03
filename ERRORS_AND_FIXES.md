@@ -78,6 +78,20 @@ It's here so you can learn from it, and so nobody has to fight the same thing tw
 
 **End state (v1.3):** backend 91/91 on MariaDB 11.8 **and** MySQL 8.0.46, real 1.2 → 1.3 `db:migrate` on both (second run "already up to date"), Android unit/UI 40/40, end-to-end 9/9 (27 screenshots), lint no issues, `npm audit` 0 vulnerabilities, APK 1.3.0 (versionCode 4) built.
 
+### Version 1.3.1: Dave's second phone test (4 Dec 2026)
+
+| # | What happened | Why | Fix |
+|---|---|---|---|
+| 52 | On Dave's Infinix X669, leaving the app and opening it again went straight back to the sign-in / code screen. | 1.3.0 had three ways to lose the saved sign-in, and the tests never used the real Keystore. (a) If the Keystore failed to lock it, `seal()` quietly returned null and `save()` threw the sign-in away. (b) If it couldn't unlock it later, `load()` deleted it. (c) On restart, ANY 401/403 on the session check signed out, even an HTML page from ngrok or a proxy. The box can't run an Android emulator (no KVM permission), so I couldn't prove which one his phone hits. | All three closed. A lock is only trusted if it unlocks again straight away. If the Keystore fails, the sign-in is kept in the app's private, not-backed-up file instead. A save that can't be unlocked is kept, not deleted. The app now signs out only on a JSON 401 from our own server (or `"ended": true`). ngrok pages, proxies, 403s, 404s and no Wi-Fi keep the sign-in, and the check quietly retries (5 s, 15 s, 45 s, then whenever the app comes back). |
+| 53 | Keystore errors were invisible. | `runCatching` swallowed them. | The real error is written to logcat (tag `EventKiosk`), never the token. With a USB cable: `adb logcat -s EventKiosk`. |
+| 54 | `key()` could, in theory, make a new key when the old one couldn't be read. | It only checked `getKey()`. | It now checks `containsAlias()` first and fails (so the fallback is used) rather than ever replacing an existing key. |
+| 55 | `open()` assumed a 12-byte IV. | The 1.3.0 layout didn't save the IV length. | New "v2." layout saves the IV length in front. The 1.3.0 layout is still read, so updating doesn't sign anyone out. |
+| 56 | Admin Home kept the pink "1 guest complaint is waiting" banner after the complaint was sorted. | `upsertOrder` only refreshed the numbers for brand-new orders, and `rectify()` never did. The row turned "Sorted" but `openComplaints` stayed 1. | When a complaint opens or is sorted (on this phone or live over Socket.IO), the count goes up or down at once, then the numbers are quietly re-checked with the server. Returning to the app also refreshes the dashboard. |
+| 57 | The row said "Resolved by Not recorded". | Order #001 (Chioma Eze) isn't in `seed.sql` (the seed has no orders). It's from Dave's own data and was resolved before he updated to 1.3, which is when the app started saving who resolved an order. The only way an order becomes resolved in 1.3 saves the resolver. A new end-to-end test checks this. | No name is made up. The row now says "Resolved by: not recorded (before v1.3)", and adds "Sorted by Name" once a complaint is sorted. |
+| 58 | There was nowhere to see which APK version was installed. | The version was never shown in the app. | The first screen shows "Server settings · App 1.3.1", and the admin dashboard ends with "Event Kiosk app 1.3.1". |
+
+**End state (v1.3.1):** Android unit/UI 50/50, end-to-end 10/10 (29 screenshots), lint no issues, APK 1.3.1 (versionCode 5) built. Backend unchanged, still 91/91.
+
 **End state (share invites):** backend 79/79 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 30/30, end-to-end 6/6 (24 screenshots), lint clean, `npm audit` 0 vulnerabilities.
 
 **End state (v1.1):** backend 68/68 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 19/19, end-to-end 5/5 (23 screenshots), lint clean,
