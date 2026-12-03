@@ -32,7 +32,7 @@ router.get('/me', async (req, res, next) => { // read the guest's own details
 router.get('/menu', async (req, res, next) => { // the menu
   try { // database errors go to the error handler
     const [rows] = await pool.query( // only this guest's event
-      'SELECT id, name, description, category, available FROM menu_items WHERE event_id = ? ORDER BY category, id', // food first, then drinks
+      'SELECT id, name, description, category, available FROM menu_items WHERE event_id = ? ORDER BY category, id', // v1.3: sections in order (Food, Protein, Small chops, Soft drinks, Alcoholic), then as added
       [req.user.eventId], // event id from the token
     ); // end of query
     return res.json(rows.map((r) => ({ ...r, available: !!r.available }))); // turn 1/0 into true/false
@@ -94,5 +94,31 @@ router.get('/orders/:id', validate(schemas.idParam, 'params'), async (req, res, 
     return res.json(order); // it's theirs: send it
   } catch (e) { return next(e); } // pass crashes on
 }); // end of GET /orders/:id
+
+// POST /api/guest/orders/:id/complaint  { message }  -> v1.3: "this wasn't right"
+// Only for the guest's OWN order, only once it is resolved, and only one open complaint at a time.
+// The staff member who resolved it sees it straight away and puts it right.
+router.post('/orders/:id/complaint', validate(schemas.idParam, 'params'), async (req, res, next) => { // complain about an order
+  const check = schemas.complaint.safeParse(req.body ?? {}); // check the body here (params were checked above)
+  if (!check.success) return res.status(400).json({ error: check.error.issues[0].message }); // say what's missing
+  try { // database errors go to the error handler
+    const id = req.valid.id; // which order
+    const [r] = await pool.query( // save it only if it's this guest's order, resolved, and has no open complaint
+      `UPDATE orders SET complaint = ?, complaint_status = 'open', complaint_at = NOW(), -- the guest's words, now open
+              complaint_fixed_by = NULL, complaint_fixed_at = NULL -- a new complaint after an earlier one was sorted starts fresh
+       WHERE id = ? AND guest_id = ? AND status = 'resolved' AND (complaint_status IS NULL OR complaint_status <> 'open')`, // every rule in one go
+      [check.data.message, id, req.user.id], // values (the guest id comes from the token)
+    ); // end of update
+    if (r.affectedRows === 0) { // one of the rules failed: find out which, without leaking other guests' orders
+      const order = await getOrder(id); // look at it
+      if (!order || order.guest.id !== req.user.id) return res.status(404).json({ error: "We couldn't find that order." }); // not theirs
+      if (order.status !== 'resolved') return res.status(409).json({ error: "This order is still on its way. You can tell us once it's been marked resolved." }); // too early
+      return res.status(409).json({ error: "We've already passed your complaint on. Someone will be with you shortly." }); // already open
+    } // end of failed branch
+    const order = await getOrder(id); // the new version
+    realtime.orderUpdated(order); // staff phones see the complaint at once; the guest's other screens update
+    return res.json(order); // send it
+  } catch (e) { return next(e); } // pass crashes on
+}); // end of POST /orders/:id/complaint
 
 module.exports = router; // share the routes

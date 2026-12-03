@@ -68,27 +68,36 @@ class MenuListUiTest { // UI tests
         rule.onNodeWithText("Delivered. Enjoy!").assertIsDisplayed() // and line
     } // end of test
 
-    @Test fun bigNigerianMenuScrollsHasSectionsAndMarksAlcohol() { // ~120 items like "npm run db:add:nigerian" adds
-        val food = (1..66).map { MenuItem(it, if (it == 1) "Egusi Soup" else "Dish $it", "Tasty dish number $it") } // 66 dishes
-        val drinks = (101..156).map { id -> // 56 drinks
-            when (id) { // a few real ones
-                101 -> MenuItem(id, "Zobo", "Chilled hibiscus drink.", category = "drink") // non-alcoholic
-                120 -> MenuItem(id, "Star Lager", "Alcoholic (18+). Cold Star lager, 60cl.", category = "drink") // alcoholic
-                else -> MenuItem(id, if (id == 156) "Virgin Mojito" else "Drink $id", "Cold drink", category = "drink") // the rest
-            } // end of when
-        } // end of drinks
+    @Test fun bigNigerianMenuScrollsHasFiveSectionsAndMarksAlcohol() { // v1.3: ~120 items in the five sections, like the default menu
+        val food = (1..35).map { MenuItem(it, if (it == 1) "Egusi Soup" else "Dish $it", "Tasty dish number $it") } // 35 food dishes
+        val protein = (201..213).map { MenuItem(it, if (it == 201) "Suya" else "Grill $it", "From the grill", category = "protein") } // 13 proteins
+        val chops = (301..318).map { MenuItem(it, if (it == 301) "Puff-Puff" else "Snack $it", "Bite-size", category = "small_chops") } // 18 small chops
+        val soft = (401..428).map { MenuItem(it, if (it == 401) "Zobo" else "Soft $it", "Chilled", category = "soft_drink") } // 28 soft drinks
+        val alcohol = (501..528).map { id -> // 28 alcoholic drinks
+            MenuItem(id, when (id) { 501 -> "Star Lager"; 528 -> "Chivita Sangria"; else -> "Spirit $id" }, // a few real names
+                if (id == 501) "Alcoholic (18+). Cold Star lager, 60cl." else "Alcoholic (18+). Cold", category = "alcohol") // every one carries the 18+ label
+        } // end of alcohol
         var cart by mutableStateOf(Cart()) // a tray the screen updates
-        rule.setContent { KioskTheme { MenuList(food + drinks, cart, { cart = cart.add(it) }, { cart = cart.remove(it) }, Modifier.testTag("menuList")) } } // draw it
-        rule.onNodeWithText("Food").assertIsDisplayed() // Food heading at the top
-        rule.onNodeWithText("66").assertIsDisplayed() // with its count
-        rule.onNodeWithTag("menuList").performScrollToNode(hasText("Drinks")) // scroll down to the Drinks heading
-        rule.onNodeWithText("Drinks").assertIsDisplayed() // it's there, after all the food
-        rule.onNodeWithTag("menuList").performScrollToNode(hasText("Star Lager")) // keep going to the beer
+        rule.setContent { KioskTheme { MenuList(food + protein + chops + soft + alcohol, cart, { cart = cart.add(it) }, { cart = cart.remove(it) }, Modifier.testTag("menuList")) } } // draw it
+        listOf("food", "protein", "small_chops", "soft_drink", "alcohol").forEach { rule.onNodeWithTag("jump-$it").assertExists() } // one jump chip per section
+        rule.onNodeWithText("35").assertIsDisplayed() // the Food heading's count is at the top
+        listOf("Protein", "Small chops & snacks", "Soft drinks", "Alcoholic drinks").forEach { title -> // every other heading is further down the same page
+            rule.onNodeWithTag("menuScroll").performScrollToNode(hasText(title)) // scroll to it
+            rule.onAllNodesWithText(title).assertCountEquals(2) // the heading itself plus its jump chip
+        } // end of headings
+        rule.onNodeWithTag("menuScroll").performScrollToNode(hasText("Star Lager")) // the first beer
         rule.onNodeWithText("Cold Star lager, 60cl.").assertIsDisplayed() // description without the label...
-        rule.onAllNodesWithText("18+").assertCountEquals(1) // ...and one 18+ badge instead (Zobo has none)
-        rule.onNodeWithTag("menuList").performScrollToNode(hasText("Virgin Mojito")) // all the way to the last item
-        rule.onNodeWithContentDescription("Add one Virgin Mojito").performClick() // add it
+        rule.onNodeWithTag("menuScroll").performScrollToNode(hasText("Zobo")) // back up to a soft drink
+        rule.onNodeWithTag("menu-401").assertExists() // Zobo is on the same page as the beer
+        rule.onNodeWithTag("menuScroll").performScrollToNode(hasText("Chivita Sangria")) // all the way to the last item
+        rule.onNodeWithContentDescription("Add one Chivita Sangria").performClick() // add it
         rule.waitForIdle() // let the screen catch up
-        assertEquals(1, cart.qty(156)) // it's in the tray
+        assertEquals(1, cart.qty(528)) // it's in the tray
+    } // end of test
+
+    @Test fun oldServerDrinkCategoryStillSplitsIntoSoftAndAlcohol() { // v1.3: a server before 1.3 sends "drink"
+        assertEquals(com.officialdev.eventkiosk.data.MenuSection.SOFT_DRINK, MenuItem(1, "Zobo", "Chilled", category = "drink").section) // no label = soft drink
+        assertEquals(com.officialdev.eventkiosk.data.MenuSection.ALCOHOL, MenuItem(2, "Star", "Alcoholic (18+). Beer", category = "drink").section) // label = alcoholic
+        assertEquals(com.officialdev.eventkiosk.data.MenuSection.FOOD, MenuItem(3, "Rice", "", category = "something-new").section) // anything unknown = food
     } // end of test
 } // end of MenuListUiTest

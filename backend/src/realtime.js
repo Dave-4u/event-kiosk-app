@@ -3,7 +3,7 @@
 // Each guest joins their own room "guest:<id>" and only hears about their own orders.
 
 const { Server } = require('socket.io'); // the Socket.IO server library
-const { verifyToken } = require('./auth'); // to check the login token of each connection
+const { verifyToken, currentSession } = require('./auth'); // to check the login token of each connection (v1.3: and that the account is still active)
 const config = require('./config'); // for the allowed browser origins
 
 let io = null; // the Socket.IO server, created in attach()
@@ -14,12 +14,20 @@ function attach(httpServer) { // starts Socket.IO on the same server/port as the
     maxHttpBufferSize: 10 * 1024, // ignore huge messages (10 KB max) — the app never sends big ones
   }); // end of new Server
 
-  io.use((socket, next) => { // runs once for every new connection, before it is accepted
+  io.use(async (socket, next) => { // runs once for every new connection, before it is accepted
+    let claims; // what the token says
     try { // the token could be missing, fake or expired
-      socket.user = verifyToken(socket.handshake.auth?.token); // the app sends { auth: { token } }
-      return next(); // token is good: let them in
+      claims = verifyToken(socket.handshake.auth?.token); // the app sends { auth: { token } }
     } catch { // bad token
       return next(new Error('unauthorized')); // refuse the connection
+    } // end of try/catch
+    try { // v1.3: the database might be down
+      const user = await currentSession(claims); // is the account (or guest) still active, and with which role?
+      if (!user) return next(new Error('unauthorized')); // suspended, deleted, or the guest has a new code
+      socket.user = user; // the CURRENT role, not the one in an old token
+      return next(); // let them in
+    } catch { // database trouble
+      return next(new Error('unavailable')); // refuse for now; the app keeps retrying
     } // end of try/catch
   }); // end of io.use
 
@@ -28,6 +36,7 @@ function attach(httpServer) { // starts Socket.IO on the same server/port as the
     if (u.role === 'staff' || u.role === 'admin') socket.join('staff'); // staff hear about all orders
     if (u.role === 'admin' && u.owner === true) socket.join('owner'); // only the main admin hears about new sign-up requests
     if (u.role === 'guest') socket.join(`guest:${u.id}`); // a guest only hears about their own
+    if (u.role === 'staff' || u.role === 'admin') socket.join(`user:${u.id}`); // v1.3: a private room so we can sign out one account's phones
     socket.emit('hello', { role: u.role }); // say hi so the app knows it is connected
   }); // end of connection handler
   return io; // hand it back (used by tests)
@@ -60,4 +69,23 @@ function accountUpdated(account) { // call this after the main admin approves or
   io.to('owner').emit('account:updated', account); // keeps the list right if the main admin has two phones open
 } // end of accountUpdated
 
-module.exports = { attach, orderCreated, orderUpdated, menuChanged, accountRequested, accountUpdated }; // share the functions
+function ordersRemoved(ids, guestIds = []) { // v1.3: call this after an admin deletes orders (or the guest/event they belonged to)
+  if (!io || ids.length === 0) return; // nothing to tell
+  io.to('staff').emit('orders:removed', { ids }); // staff and admin lists drop them
+  for (const g of new Set(guestIds)) io.to(`guest:${g}`).emit('orders:removed', { ids }); // and each guest who placed one
+} // end of ordersRemoved
+
+function endSession(kind, id, reason) { // v1.3: an admin suspended/deleted an account or removed a guest: sign their phones out now
+  if (!io) return; // Socket.IO not started
+  const room = kind === 'guest' ? `guest:${id}` : `user:${id}`; // the private room for that person
+  io.to(room).emit('session:ended', { reason }); // tell the app why (it shows this and goes back to the first screen)
+  io.in(room).disconnectSockets(true); // then close their live connection for good
+} // end of endSession
+
+function sessionChanged(id) { // v1.3: the main admin downgraded an admin to staff: their app reloads who they are
+  if (!io) return; // Socket.IO not started
+  io.to(`user:${id}`).emit('session:changed', {}); // the app calls GET /api/auth/session and opens the right screens
+  io.in(`user:${id}`).socketsLeave('owner'); // never leave them in the main-admin room (they can't be the owner anyway)
+} // end of sessionChanged
+
+module.exports = { attach, orderCreated, orderUpdated, menuChanged, accountRequested, accountUpdated, ordersRemoved, endSession, sessionChanged }; // share the functions

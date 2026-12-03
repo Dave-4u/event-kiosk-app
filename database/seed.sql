@@ -18,11 +18,11 @@ INSERT INTO guests (event_id, name, table_no, seat_no, invite_code) VALUES      
 INSERT INTO menu_items (event_id, name, description, category, available) VALUES -- add the menus
  (1, 'Jollof Rice',           'Smoky party jollof with plantain', 'food', 1),    -- available
  (1, 'Fried Rice & Chicken',  'With coleslaw on the side',        'food', 1),    -- available
- (1, 'Small Chops',           'Puff-puff, samosa, spring rolls',  'food', 1),    -- available
- (1, 'Chapman',               'Chilled, with a slice of cucumber','drink', 1),   -- available
- (1, 'Bottled Water',         '75cl, cold',                       'drink', 0),   -- UNAVAILABLE on purpose, to show the greyed-out look
+ (1, 'Small Chops',           'Puff-puff, samosa, spring rolls',  'small_chops', 1), -- available (v1.3: Small chops section)
+ (1, 'Chapman',               'Chilled, with a slice of cucumber','soft_drink', 1), -- available (v1.3: Soft drinks section)
+ (1, 'Bottled Water',         '75cl, cold',                       'soft_drink', 0), -- UNAVAILABLE on purpose, to show the greyed-out look
  (2, 'Pounded Yam & Egusi',   'With assorted meat',               'food', 1),    -- birthday menu
- (2, 'Zobo',                  'Chilled hibiscus drink',           'drink', 1);   -- birthday menu
+ (2, 'Zobo',                  'Chilled hibiscus drink',           'soft_drink', 1); -- birthday menu (v1.3: Soft drinks section)
 
 INSERT INTO staff (name, email, password_hash, role, is_owner) VALUES            -- add staff; only bcrypt hashes (cost 12) are stored, never passwords
  ('Mrs. Bisi (Admin)', 'admin@kiosk.test', '$2b$12$fdVsW7/XB9DIQZ4M3zbYeuGgXAuyrBsBrbMFJELOf7u8CAvbDWIrO', 'admin', 1), -- the main admin (owner): approves sign-ups

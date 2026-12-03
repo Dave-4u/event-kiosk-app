@@ -7,14 +7,15 @@
 const { connectAndCreateDb } = require('./db-connect'); // connects using the DB_* values from .env
 const config = require('../src/config'); // settings (DB_* values from .env)
 const { FOOD, DRINKS, EVENTS } = require('./data/nigerian-menu'); // the dishes, drinks and events
+const { categoryFor } = require('../src/menu-sections'); // v1.3: puts each drink in Soft drinks or Alcoholic drinks
 
 const key = (name) => String(name).trim().toLowerCase(); // "Egusi Soup " and "egusi soup" count as the same name
 
 async function addNigerian(conn, { alsoMyEvents = false, quiet = false } = {}) { // the main job; returns counts so tests can check
   const log = (msg) => { if (!quiet) console.log(msg); }; // print unless told to stay quiet
   const menu = [ // the full menu in the order guests will see it
-    ...FOOD.map(([name, description]) => ({ name, description, category: 'food' })), // food first
-    ...DRINKS.map(([name, description]) => ({ name, description, category: 'drink' })), // then drinks
+    ...FOOD.map(([name, description, section]) => ({ name, description, category: section || 'food' })), // food first (v1.3: Food, Protein or Small chops, from the list)
+    ...DRINKS.map(([name, description]) => ({ name, description, category: categoryFor(name, description, 'drink') })), // then drinks (v1.3: Soft drinks or Alcoholic)
   ]; // end of menu
   const result = { eventsAdded: [], eventsSkipped: [], itemsAdded: 0, itemsSkipped: 0, perEvent: [] }; // what happened
 

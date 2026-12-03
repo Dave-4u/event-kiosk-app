@@ -21,7 +21,14 @@ test, and all of them pass (see "Test results" at the bottom).
 - After signing in you get a token that says who you are and what you're allowed to do (guest, staff or admin).
 - It's signed with a **secret from the `.env` file**. In production the server **refuses to start** if the secret is missing
   or shorter than 32 characters.
-- Tokens **expire** (8 hours by default, `JWT_EXPIRES_IN`).
+- Tokens **expire** (30 days by default since 1.3, `JWT_EXPIRES_IN`). Each time the app opens it asks
+  `GET /api/auth/session` for a fresh one, so people stay signed in until they tap **Sign out**.
+- **Every request also checks the database (since 1.3)**, not just the token. A staff/admin token stops working the moment
+  that account is suspended, deleted or made regular staff (the role is read from the database, so an old "admin" token
+  can't open admin pages). A guest token stops working when the guest is deleted or gets a **New code**. The live-update
+  connection is checked the same way, and the server closes it straight away when one of those things happens.
+- **On the phone (since 1.3)** the saved sign-in (token and name, never a password) is locked with AES-256-GCM using a key
+  kept in Android's Keystore, in a private file that isn't backed up. If the phone has no working Keystore, nothing is saved.
 - The token is checked on **every protected request** and on the **live-update (Socket.IO) connection**. Only the HS256
   method is accepted, so tricks like `alg: none` don't work.
 - **Roles are enforced.** A guest calling staff or admin pages, or staff calling admin pages, gets **403 Forbidden**.
@@ -141,6 +148,10 @@ test, and all of them pass (see "Test results" at the bottom).
 | Sign-up rate limit (429), separate limits per real visitor behind the tunnel | ✅ (in `signup-limit.test.js`) |
 | Faked `X-Forwarded-For` from a direct (non-tunnel) connection is ignored | ✅ |
 | `db:migrate` on a 1.0 database: no data lost, old accounts approved, first admin made owner, safe to run twice | ✅ (in `migrate.test.js`) |
+| 1.3: suspended or deleted staff, a downgraded admin, a deleted guest and a guest with a new code are refused at once (HTTP 401/403 and the live connection is closed) | ✅ (in `v13.test.js`) |
+| 1.3: staff can't suspend/delete anyone; admins can't touch the main admin or themselves; only the main admin can suspend, delete or downgrade another admin; the last admin can't be removed | ✅ (in `v13.test.js`) |
+| 1.3: a guest can only complain about their own resolved order; only the resolver (or an admin, or anyone if the resolver is gone) can mark it sorted | ✅ (in `v13.test.js`) |
+| 1.3: saved sign-in is unreadable in the settings file, cleared on Sign out, refused if tampered with | ✅ (in `SessionPersistenceTest.kt`) |
 | Through a real Cloudflare quick tunnel: health, login, sign-up, live `account:new`, approve, Socket.IO websocket + polling | ✅ (manual run, see README) |
 | Through the tunnel, the server sees the visitor's real IP, and a faked `X-Forwarded-For` is ignored | ✅ (manual run) |
 

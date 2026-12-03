@@ -57,6 +57,27 @@ It's here so you can learn from it, and so nobody has to fight the same thing tw
 
 | 37 | Dave asked for the QR code to be taken off the invite card ("no qr remember"). | The QR was only ever on the shared picture (the web page never had one). He still wants the https link and the eventkiosk:// backup in the share message. | Removed the QR drawing, the "Scan or open…" line, and the zxing library. Re-laid the card so the code chip and a short "Open the link in the message…" hint sit with even spacing and no empty gap. Tests and the sample PNG were updated. |
 
+### Version 1.3: fixes from Dave's phone test (3 Dec 2026)
+
+| # | What happened | Why | Fix |
+|---|---|---|---|
+| 38 | `git fetch` said the credential helper `/usr/bin/gh` was not found. | The box's git config pointed at an old path for the GitHub CLI. | Git fell back to the working helper at `/usr/local/bin/gh`; fetch and `ls-remote` worked, so nothing in the repo changed. |
+| 39 | The migration tests expected 3 changes and the same menu size, but got many more. | The test's "old database" only undid the 1.1 changes, so it still looked like 1.2 plus leftovers. | Added a helper that builds a true 1.2 database, and updated what the tests expect (the new steps and +122 default items). |
+| 40 | After migrating, every old food row was still "food", even suya and puff-puff. | `categoryFor` returned early for any value already in the five sections, and "food" is one of them. | It only returns early for the four new section names; "food" rows are now looked up in the Nigerian list. |
+| 41 | In the test that turns a database back into 1.2, demo drinks became food. | The SQL that maps the five sections back to two only listed soft_drink and alcohol, not the old "drink". | Added "drink" to the list. |
+| 42 | The "main admin can't delete themselves" test expected 400 but got 403. | The main-admin guard runs before the "not yourself" check. | Kept the stricter order (the main admin is never a target) and changed the test to 403. |
+| 43 | A new event's menu had one item more than the default list. | An earlier test step had added a dish with "also add to default menu". | The test now checks against the `menuCount` the server returns. |
+| 44 | In tests, new events got an empty menu. | The test helper loaded schema + seed but never ran the migration that fills `menu_defaults`. | `resetDb` now runs the migration too, like `db:setup` does. |
+| 45 | `npm audit` showed 3 high warnings about `ws` (memory DoS via pong replies). | A new advisory for `ws` 8.21.3, used by `socket.io-client` (only the tests use it). The newest `engine.io-client` still pins `~8.21.0`. | Added `"overrides": { "ws": "^8.23.1" }` to `backend/package.json`. Audit is back to 0, and all 91 tests pass. |
+| 46 | Kotlin build: `Unresolved reference 'matchParentSize'`. | It's a function that only works inside a `Box`, so it can't be imported on its own. | Removed the import; the date box uses it inside its `Box`. |
+| 47 | End-to-end test: "Compose did not get idle after 60 seconds" when typing a complaint. | The complaint box was a pop-up dialog with a text field, which Robolectric couldn't settle. | The complaint box now opens inside the card (no pop-up covering the order), with Cancel and Send buttons. Better on a phone too. |
+| 48 | End-to-end tests b to h failed: sign-in never finished. Login said `429 Too Many Requests`. | The longer test run signs in more than 10 times in 15 minutes, which is the real login limit. | `scripts/e2e-android.sh` starts its local test server with higher limits (only there, never in `.env`). One backend run also failed because those test limits were still set in my shell; unsetting them fixed it. |
+| 49 | Old Android tests failed: no "Share my invite card", no "Drinks" heading, two "Food" labels. | Those were the 1.2 screens that Dave asked to change. | Updated the tests to check the new screens: share card and "Your seat" heading are gone, five sections with jump chips. |
+| 50 | Lint warned "use apply() instead of commit()" and "Modifier parameter should come first". | `commit()` is on purpose: the sign-in must be on disk before the phone can kill the app. | Kept `commit()` with a note telling lint it's deliberate, and moved `modifier` before `danger` in `RowAction`. Lint: no issues. |
+| 51 | My first 1.2 → 1.3 migration check didn't say "added the menu_defaults table". | The test database still had that table from a 1.3 run, and the 1.2 schema doesn't drop it. | Dropped it before building the 1.2 database. The rerun showed every step on MariaDB and MySQL 8. |
+
+**End state (v1.3):** backend 91/91 on MariaDB 11.8 **and** MySQL 8.0.46, real 1.2 → 1.3 `db:migrate` on both (second run "already up to date"), Android unit/UI 40/40, end-to-end 9/9 (27 screenshots), lint no issues, `npm audit` 0 vulnerabilities, APK 1.3.0 (versionCode 4) built.
+
 **End state (share invites):** backend 79/79 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 30/30, end-to-end 6/6 (24 screenshots), lint clean, `npm audit` 0 vulnerabilities.
 
 **End state (v1.1):** backend 68/68 on MariaDB 11.8 **and** MySQL 8.0.46, Android unit/UI 19/19, end-to-end 5/5 (23 screenshots), lint clean,

@@ -2,6 +2,7 @@
 
 const { z } = require('zod'); // zod describes what valid data looks like
 const { passwordProblem } = require('./passwords'); // the shared strong-password rule
+const { CATEGORIES } = require('./menu-sections'); // v1.3: the five menu sections
 
 function validate(schema, where = 'body') { // middleware maker: validate(schema) checks req.body
   return (req, res, next) => { // the actual middleware
@@ -45,9 +46,14 @@ const schemas = { // every shape of data the API accepts
   menuItem: z.object({ // a new dish or drink
     name: text(120, 'Give the dish a name.'), // dish name
     description: z.string().trim().max(255).optional().default(''), // short description
-    category: z.enum(['food', 'drink']).optional().default('food'), // food or drink
+    // v1.3: one of the five sections. "drink" from an older app still works and means Soft drinks
+    category: z.preprocess((v) => (v === 'drink' ? 'soft_drink' : v), z.enum(CATEGORIES, { error: 'Pick a menu section.' })).optional().default('food'), // the section
     eventId: id('Pick an event for this item.'), // which event's menu
+    addToDefaults: z.boolean().optional().default(false), // v1.3: also put it on the default menu for future events
   }), // end of menuItem
+  complaint: z.object({ // v1.3: a guest saying a resolved order wasn't right
+    message: text(255, 'Tell us what went wrong.'), // what happened, in their words (1 to 255 characters)
+  }).strict('Some details were not expected.'), // nothing else accepted
   availability: z.object({ available: z.boolean({ error: 'Say if the item is available (true/false).' }) }), // on/off switch
   staff: z.object({ // a new staff member
     name: text(120, "What's their name?"), // name

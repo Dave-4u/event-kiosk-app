@@ -63,7 +63,7 @@ module.exports = { // share these settings with the rest of the server
   port: Number(process.env.PORT || 4000), // which port the server listens on (4000 if not set)
   host: process.env.HOST || '0.0.0.0', // which network to listen on (0.0.0.0 = Wi-Fi too, 127.0.0.1 = this PC / the tunnel only)
   jwtSecret, // the token signing key worked out above
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h', // tokens die after 8 hours (about one event shift)
+  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '30d', // v1.3: a sign-in lasts 30 days and is renewed each time the app opens; suspending or deleting an account still ends it at once
   bcryptRounds: Math.max(12, Number(process.env.BCRYPT_ROUNDS || 12)), // password hashing strength, never below 12
   corsOrigins, // which websites may call the API from a browser
   readTrustProxy, // shared so tests can check the proxy setting

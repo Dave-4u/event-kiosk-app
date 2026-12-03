@@ -12,7 +12,17 @@ import androidx.compose.animation.fadeOut // fade out
 import androidx.compose.animation.togetherWith // combine enter + exit
 import androidx.compose.foundation.background // paint a background
 import androidx.compose.foundation.clickable // tappable
+import androidx.compose.foundation.horizontalScroll // v1.3: sideways scrolling for the section chips
 import androidx.compose.foundation.layout.Arrangement // spacing
+import androidx.compose.foundation.layout.PaddingValues // v1.3: inner spacing for order rows
+import androidx.compose.foundation.lazy.rememberLazyListState // v1.3: lets the chips scroll the menu
+import androidx.compose.foundation.rememberScrollState // v1.3: remembers scroll position
+import androidx.compose.foundation.verticalScroll // v1.3: lets the order screen scroll
+import androidx.compose.runtime.rememberCoroutineScope // v1.3: runs the jump-to-section scroll
+import kotlinx.coroutines.launch // v1.3: start that scroll
+import com.officialdev.eventkiosk.data.MenuSection // v1.3: the five menu sections
+import com.officialdev.eventkiosk.ui.components.ComplaintPill // v1.3: Complaint / Sorted chip
+import com.officialdev.eventkiosk.ui.components.PillButton // v1.3: section chips and the complaint button
 import androidx.compose.foundation.layout.Box // stack things
 import androidx.compose.foundation.layout.Column // things under each other
 import androidx.compose.foundation.layout.Row // things side by side
@@ -43,7 +53,6 @@ import androidx.compose.runtime.remember // keep a value between redraws
 import androidx.compose.runtime.saveable.rememberSaveable // keep a value even after rotation
 import androidx.compose.runtime.setValue // write state with "by"
 import androidx.compose.ui.Alignment // centre/start/end
-import androidx.compose.ui.platform.LocalContext // the screen, needed to open the share sheet
 import androidx.compose.ui.Modifier // size, padding...
 import androidx.compose.ui.draw.alpha // see-through
 import androidx.compose.ui.draw.clip // cut to a shape
@@ -161,38 +170,60 @@ fun ServerDialog(vm: AppViewModel, onClose: () -> Unit) { // pop-up to change th
 
 // ---------------------------------------------------------------- Your Seat
 @Composable // draws UI
-fun YourSeatScreen(vm: AppViewModel) { // welcome + seat
+fun YourSeatScreen(vm: AppViewModel) { // welcome + seat + (v1.3) every order, including resolved ones
     val g = vm.guest ?: return // no guest signed in: draw nothing
-    Column(Modifier.fillMaxSize().padding(24.dp)) { // the page
-        Row(verticalAlignment = Alignment.CenterVertically) { // top line
-            Text("Your seat", style = MaterialTheme.typography.labelLarge, color = Kiosk.Orange, modifier = Modifier.weight(1f)) // label
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) { // the page
+        // v1.3: the orange "Your seat" heading is gone (the seat card below already says it); only Sign out stays, on the right
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { // top line
             HeaderIcon(Icons.AutoMirrored.Filled.ExitToApp, "Sign out") { vm.signOut() } // sign out
         } // end of Row
-        Spacer(Modifier.height(24.dp)) // gap
-        Text("Welcome, ${g.firstName}!", style = MaterialTheme.typography.headlineLarge) // "Welcome, Ada!"
-        Text("Your seat's ready. Make yourself at home.", style = MaterialTheme.typography.bodyLarge, color = Kiosk.Muted) // warm line
-        Spacer(Modifier.height(24.dp)) // gap
-        SeatCard(g) // event + table + seat
-        Spacer(Modifier.height(16.dp)) // gap
-        val active = vm.myOrders.firstOrNull { it.orderStatus != OrderStatus.RESOLVED } // an order still on its way?
-        if (active != null) { // yes
-            KioskCard(onClick = { vm.go(Screen.OrderStatusScreen(active.id)) }, background = Kiosk.OrangeSoft) { // tap to follow it
-                Row(verticalAlignment = Alignment.CenterVertically) { // side by side
-                    Column(Modifier.weight(1f)) { // text
-                        Text("Order ${active.number} is on its way", style = MaterialTheme.typography.titleMedium) // title
-                        Text("Tap to follow it live", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // hint
-                    } // end of Column
-                    StatusPill(active.orderStatus) // its status
-                } // end of Row
-            } // end of KioskCard
-        } // end of if
-        Spacer(Modifier.weight(1f)) // push the buttons down
-        val context = LocalContext.current // this screen, so we can open the share sheet
-        SecondaryButton("Share my invite card", onClick = { vm.shareInvite(context, g) }) // the guest can re-send or save their own card
-        Spacer(Modifier.height(10.dp)) // gap
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) { // v1.3: scrolls, so a long order history still fits
+            item { // greeting
+                Column { // two lines
+                    Text("Welcome, ${g.firstName}!", style = MaterialTheme.typography.headlineLarge) // "Welcome, Ada!"
+                    Text("Your seat's ready. Make yourself at home.", style = MaterialTheme.typography.bodyLarge, color = Kiosk.Muted) // warm line
+                } // end of Column
+            } // end of item
+            item { SeatCard(g) } // event + table + seat
+            if (vm.myOrders.isNotEmpty()) { // v1.3: their orders stay here after they're resolved
+                item { Text("Your orders", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp)) } // section title
+                items(vm.myOrders, key = { it.id }) { o -> GuestOrderRow(o) { vm.go(Screen.OrderStatusScreen(o.id)) } } // newest first
+            } // end of orders
+        } // end of LazyColumn
+        Spacer(Modifier.height(12.dp)) // gap
         PrimaryButton("See the menu", onClick = { vm.go(Screen.Menu) }) // open the menu
+        // v1.3: no "Share my invite card" here any more. The invite belongs to this guest; only the admin shares invites.
     } // end of Column
 } // end of YourSeatScreen
+
+/** v1.3: one of the guest's orders on Your Seat: still coming, resolved, or with a complaint. Tap to open it. */
+@Composable // draws UI
+private fun GuestOrderRow(o: Order, onClick: () -> Unit) { // start of GuestOrderRow
+    val coming = o.orderStatus != OrderStatus.RESOLVED // still on its way?
+    KioskCard(onClick = onClick, background = if (coming) Kiosk.OrangeSoft else Kiosk.Card, padding = PaddingValues(14.dp), modifier = Modifier.testTag("myOrder-${o.id}")) { // soft orange while it's coming
+        Row(verticalAlignment = Alignment.CenterVertically) { // side by side
+            Column(Modifier.weight(1f)) { // text
+                Text( // headline
+                    when { // the words for each case
+                        coming -> "Order ${o.number} is on its way" // not yet delivered
+                        o.hasOpenComplaint -> "Order ${o.number} · we're on it" // complaint waiting
+                        else -> "Order ${o.number} · ${o.timeLabel}" // done
+                    }, // end of when
+                    style = MaterialTheme.typography.titleMedium, // title size
+                ) // end of Text
+                Text( // what was in it
+                    o.items.joinToString(", ") { "${it.qty}× ${it.name}" }, // "2× Jollof Rice, 1× Chapman"
+                    style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, maxLines = 1, // one grey line
+                ) // end of Text
+            } // end of Column
+            Spacer(Modifier.width(8.dp)) // gap
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) { // chips
+                StatusPill(o.orderStatus) // Received / Being handled / Resolved
+                o.complaint?.let { ComplaintPill(it.isOpen) } // Complaint / Sorted, if they complained
+            } // end of Column
+        } // end of Row
+    } // end of KioskCard
+} // end of GuestOrderRow
 
 @Composable // draws UI
 private fun SeatCard(g: Guest) { // card with event name, venue, table and seat
@@ -251,18 +282,32 @@ fun MenuList( // start of MenuList
         EmptyState("🍽️", "The menu is on its way", "The kitchen hasn't posted tonight's menu yet. Tap refresh in a moment.", modifier) // friendly
         return // stop here
     } // end of if
-    val food = menu.filter { it.category != "drink" } // dishes (anything that isn't a drink)
-    val drinks = menu.filter { it.category == "drink" } // drinks
-    LazyColumn(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // scrolling list
-        if (food.isNotEmpty()) item(key = "h-food") { MenuSectionHeader("Food", food.size) } // "Food · 66" heading
-        items(food, key = { it.id }) { item -> // one row per dish
-            MenuRow(item, cart.qty(item.id), { onAdd(item) }, { onRemove(item) }) // the row
-        } // end of food items
-        if (drinks.isNotEmpty()) item(key = "h-drinks") { MenuSectionHeader("Drinks", drinks.size) } // "Drinks · 56" heading
-        items(drinks, key = { it.id }) { item -> // one row per drink
-            MenuRow(item, cart.qty(item.id), { onAdd(item) }, { onRemove(item) }) // the row
-        } // end of drink items
-    } // end of LazyColumn
+    // v1.3: five sections on the same page (Food, Protein, Small chops & snacks, Soft drinks, Alcoholic drinks),
+    // with a row of chips at the top that jumps straight to a section, so the long menu feels less crowded.
+    val sections = MenuSection.entries.map { s -> s to menu.filter { it.section == s } }.filter { it.second.isNotEmpty() } // only sections that have items
+    val headerIndex = remember(sections) { // where each heading sits in the list, for the jump chips
+        var i = 0 // running position
+        sections.associate { (s, items) -> val at = i; i += 1 + items.size; s to at } // heading + its items
+    } // end of headerIndex
+    val listState = rememberLazyListState() // lets the chips scroll the list
+    val scope = rememberCoroutineScope() // runs the scroll animation
+    Column(modifier) { // chips above the list
+        if (sections.size > 1) { // only worth showing when there's more than one section
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { // scroll sideways
+                sections.forEach { (s, _) -> // one chip per section
+                    PillButton(s.label, { scope.launch { listState.animateScrollToItem(headerIndex[s] ?: 0) } }, filled = false, modifier = Modifier.testTag("jump-${s.apiValue}")) // jump to it
+                } // end of forEach
+            } // end of Row
+        } // end of chips
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp).testTag("menuScroll"), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) { // scrolling list
+            sections.forEach { (s, items) -> // each section
+                item(key = "h-${s.apiValue}") { MenuSectionHeader(s.label, items.size) } // e.g. "Protein · 13"
+                items(items, key = { it.id }) { item -> // one row per dish or drink
+                    MenuRow(item, cart.qty(item.id), { onAdd(item) }, { onRemove(item) }) // the row
+                } // end of items
+            } // end of sections
+        } // end of LazyColumn
+    } // end of Column
 } // end of MenuList
 
 @Composable // draws UI
@@ -337,7 +382,7 @@ fun OrderStatusScreen(vm: AppViewModel, orderId: Int) { // live status of one or
             EmptyState("🔎", "Looking for your order…", "Give us a second.") // friendly wait
             return@Column // stop here
         } // end of if
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) { // middle part
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { // middle part (v1.3: scrolls, room for the complaint card)
             StatusTimeline(order) // the 3 steps
             Spacer(Modifier.height(16.dp)) // gap
             KioskCard { // what they ordered
@@ -347,6 +392,10 @@ fun OrderStatusScreen(vm: AppViewModel, orderId: Int) { // live status of one or
                     Text("${it.qty} × ${it.name}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) // "2 × Jollof Rice"
                 } // end of forEach
             } // end of KioskCard
+            if (order.orderStatus == OrderStatus.RESOLVED) { // v1.3: once it's resolved the order stays here, and they can say if it wasn't right
+                Spacer(Modifier.height(12.dp)) // gap
+                ComplaintCard(vm, order) // "Not right? Tell us", or how their complaint is going
+            } // end of resolved extras
             Spacer(Modifier.height(12.dp)) // gap
             Row(verticalAlignment = Alignment.CenterVertically) { // live indicator
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (vm.liveConnected) Kiosk.Green else Kiosk.Muted)) // green = live
@@ -365,6 +414,45 @@ fun OrderStatusScreen(vm: AppViewModel, orderId: Int) { // live status of one or
         } // end of Box
     } // end of Column
 } // end of OrderStatusScreen
+
+/** v1.3: under a resolved order: a way to complain, or where their complaint has got to. */
+@Composable // draws UI
+private fun ComplaintCard(vm: AppViewModel, order: Order) { // start of ComplaintCard
+    var writing by remember { mutableStateOf(false) } // is the "what went wrong?" box open?
+    val c = order.complaint // their complaint, if any
+    val resolver = order.resolvedBy?.name?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() } // who resolved it (first name), if known
+    when { // three cases
+        c?.isOpen == true -> KioskCard(background = Kiosk.RedSoft) { // waiting for staff
+            Text("We've passed it on", style = MaterialTheme.typography.titleMedium) // headline
+            Text("You said: \"${c.message}\"", style = MaterialTheme.typography.bodyMedium) // their words
+            Text( // what happens next
+                if (resolver != null) "$resolver resolved this order and has been asked to come back to you." else "Someone from the team will come back to you shortly.", // which text
+                style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, // small grey
+            ) // end of Text
+        } // end of open
+        else -> KioskCard { // no complaint yet, or the last one was sorted
+            if (c != null) { // sorted earlier
+                Text("Sorted", style = MaterialTheme.typography.titleMedium, color = Kiosk.Green) // headline
+                Text("${c.fixedBy?.name?.split(" ")?.firstOrNull() ?: "The team"} put it right after you told us.", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // who fixed it
+                Spacer(Modifier.height(8.dp)) // gap
+            } // end of sorted
+            Text(if (c == null) "Not quite right?" else "Still not right?", style = MaterialTheme.typography.titleMedium) // question
+            Text("If something was missing, cold or never reached you, tell us and we'll sort it.", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // reassurance
+            Spacer(Modifier.height(10.dp)) // gap
+            if (!writing) PillButton("Tell us what happened", { writing = true }, filled = false, modifier = Modifier.testTag("complainButton")) // open the box
+            else { // the box opens right here in the card (no pop-up covering their order)
+                var text by remember { mutableStateOf("") } // what they type
+                Text("A few words is enough. It goes straight to the person who brought your order.", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // explanation
+                Spacer(Modifier.height(8.dp)) // gap
+                KioskField(text, { text = it.take(255) }, "What went wrong?", Modifier.testTag("complaintField"), placeholder = "The jollof came cold") // the box (255 max, like the server)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { // Cancel and Send on the right
+                    PillButton("Cancel", { writing = false }, filled = false) // close it
+                    PillButton("Send", { vm.complain(order.id, text) { writing = false } }, modifier = Modifier.testTag("sendComplaint")) // send it
+                } // end of Row
+            } // end of box
+        } // end of not open
+    } // end of when
+} // end of ComplaintCard
 
 @Composable // draws UI
 fun StatusTimeline(order: Order) { // the Received → Being handled → Resolved card

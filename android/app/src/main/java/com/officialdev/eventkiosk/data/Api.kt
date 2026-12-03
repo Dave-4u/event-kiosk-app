@@ -37,6 +37,8 @@ class Api( // start of the class
         buildJsonObject { put("name", name); put("email", email); put("password", password); put("role", role) } // sent once, never saved on the phone
     ) // end of signUp
 
+    suspend fun session(): SessionReply = get("/api/auth/session") // v1.3: "am I still signed in?" -> who I am now + a fresh token
+
     // ---------- guest ----------
     suspend fun me(): Guest = get("/api/guest/me") // my seat details
     suspend fun guestMenu(): List<MenuItem> = get("/api/guest/menu") // my event's menu
@@ -53,6 +55,9 @@ class Api( // start of the class
             ) // end of fields
         ) // end of body
     ) // end of placeOrder
+    suspend fun complain(orderId: Int, message: String): Order = post( // v1.3: "this wasn't right" on a resolved order
+        "/api/guest/orders/$orderId/complaint", buildJsonObject { put("message", message) } // where + what they said
+    ) // end of complain
 
     // ---------- staff ----------
     suspend fun staffOrders(status: OrderStatus? = null): List<Order> = // all orders, or one status
@@ -60,12 +65,15 @@ class Api( // start of the class
     suspend fun staffOrder(id: Int): Order = get("/api/staff/orders/$id") // one order
     suspend fun takeOrder(id: Int): Order = post("/api/staff/orders/$id/take", JsonObject(emptyMap())) // "I'm on it"
     suspend fun resolveOrder(id: Int): Order = post("/api/staff/orders/$id/resolve", JsonObject(emptyMap())) // "Delivered"
+    suspend fun rectify(id: Int): Order = post("/api/staff/orders/$id/rectify", JsonObject(emptyMap())) // v1.3: "I've sorted the complaint"
 
     // ---------- admin ----------
     suspend fun stats(): Stats = get("/api/admin/stats") // dashboard numbers
     suspend fun events(): List<Event> = get("/api/admin/events") // all events
     suspend fun addEvent(name: String, venue: String, date: String): Event = // create an event
         post("/api/admin/events", buildJsonObject { put("name", name); put("venue", venue); put("date", date) }) // send it
+    suspend fun deleteEvent(id: Int) { call("DELETE", "/api/admin/events/$id", null) } // v1.3: remove an event and everything on it
+    suspend fun fillDefaultMenu(eventId: Int): FillReply = post("/api/admin/events/$eventId/default-menu", JsonObject(emptyMap())) // v1.3: add the default menu
     suspend fun guests(eventId: Int? = null): List<Guest> = // guests, optionally for one event
         get("/api/admin/guests" + (eventId?.let { "?eventId=$it" } ?: "")) // add ?eventId= when given
     suspend fun addGuest(name: String, eventId: Int, table: Int, seat: Int): Guest = post( // create a guest (server makes the code)
@@ -73,17 +81,24 @@ class Api( // start of the class
         buildJsonObject { put("name", name); put("eventId", eventId); put("table", table); put("seat", seat) } // what
     ) // end of addGuest
     suspend fun newCode(guestId: Int): NewCode = post("/api/admin/guests/$guestId/code", JsonObject(emptyMap())) // fresh invite code
+    suspend fun deleteGuest(id: Int) { call("DELETE", "/api/admin/guests/$id", null) } // v1.3: remove a guest and their orders
     suspend fun adminMenu(eventId: Int? = null): List<MenuItem> = // the menu, optionally for one event
         get("/api/admin/menu" + (eventId?.let { "?eventId=$it" } ?: "")) // add ?eventId= when given
-    suspend fun addMenuItem(name: String, description: String, category: String, eventId: Int): MenuItem = post( // new dish
+    suspend fun addMenuItem(name: String, description: String, category: String, eventId: Int, addToDefaults: Boolean = false): MenuItem = post( // new dish
         "/api/admin/menu", // where
-        buildJsonObject { put("name", name); put("description", description); put("category", category); put("eventId", eventId) } // what
+        buildJsonObject { put("name", name); put("description", description); put("category", category); put("eventId", eventId); put("addToDefaults", addToDefaults) } // what (v1.3: plus "also on the default menu")
     ) // end of addMenuItem
     suspend fun setAvailable(id: Int, available: Boolean): MenuItem = // switch an item on/off
         send("PATCH", "/api/admin/menu/$id", buildJsonObject { put("available", available) }) // PATCH = change part of something
     suspend fun adminOrders(status: OrderStatus? = null): List<Order> = // orders with an optional filter
         get("/api/admin/orders" + (status?.let { "?status=${it.apiValue}" } ?: "")) // add ?status= when asked
+    suspend fun deleteOrder(id: Int) { call("DELETE", "/api/admin/orders/$id", null) } // v1.3: remove one order
+    suspend fun activity(): List<Order> = get("/api/admin/activity") // v1.3: most recently changed orders, with who resolved them
     suspend fun staffList(): List<User> = get("/api/admin/staff") // the team
+    suspend fun suspendStaff(id: Int): User = post("/api/admin/staff/$id/suspend", JsonObject(emptyMap())) // v1.3: pause an account
+    suspend fun unsuspendStaff(id: Int): User = post("/api/admin/staff/$id/unsuspend", JsonObject(emptyMap())) // v1.3: bring it back
+    suspend fun downgradeStaff(id: Int): User = post("/api/admin/staff/$id/downgrade", JsonObject(emptyMap())) // v1.3: main admin only: admin -> staff
+    suspend fun deleteStaff(id: Int) { call("DELETE", "/api/admin/staff/$id", null) } // v1.3: remove an account for good
     suspend fun addStaff(name: String, email: String, password: String, role: String): User = post( // new team member
         "/api/admin/staff", // where
         buildJsonObject { put("name", name); put("email", email); put("password", password); put("role", role) } // what
@@ -105,7 +120,7 @@ class Api( // start of the class
         val builder = Request.Builder().url(baseUrl.trimEnd('/') + path) // full address
         token?.let { builder.header("Authorization", "Bearer $it") } // add the login token if we have one
         val reqBody = body?.toString()?.toRequestBody(JSON) // the JSON body, if any
-        builder.method(method, reqBody) // GET/POST/PATCH
+        builder.method(method, reqBody) // GET/POST/PATCH/DELETE (v1.3 adds DELETE, which has no body)
         try { // the network can fail
             client.newCall(builder.build()).execute().use { res -> // send it and wait for the answer
                 val text = res.body?.string().orEmpty() // the answer as text

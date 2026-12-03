@@ -7,6 +7,8 @@ import androidx.compose.ui.test.ExperimentalTestApi // allows waitUntil helpers
 import androidx.compose.ui.test.assertIsDisplayed // "this must be on screen"
 import androidx.compose.ui.test.junit4.createAndroidComposeRule // draws our UI inside a real Activity
 import androidx.compose.ui.test.onNodeWithText // find by text
+import androidx.compose.ui.test.onAllNodesWithText // v1.3: count nodes with some text
+import androidx.compose.ui.test.assertCountEquals // v1.3: "there must be exactly N"
 import androidx.test.core.app.ApplicationProvider // gives us the app in tests
 import com.officialdev.eventkiosk.ui.theme.KioskTheme // our theme
 import okhttp3.mockwebserver.MockResponse // a pretend server answer
@@ -65,7 +67,8 @@ class InviteDeepLinkTest { // start of the class
         assertEquals("Ada Johnson", vm.guest?.name) // we signed Ada in
         assertEquals(Screen.YourSeat, vm.screen) // and took her to her seat
         rule.onNodeWithText("Welcome, Ada!").assertIsDisplayed() // the greeting is on screen
-        rule.onNodeWithText("Share my invite card").assertIsDisplayed() // she can re-share her own card
+        rule.onAllNodesWithText("Share my invite card").assertCountEquals(0) // v1.3: the guest's own screen has no share card any more (admins share invites)
+        rule.onAllNodesWithText("Your seat").assertCountEquals(0) // v1.3: the "Your seat" heading is gone too
         rule.onNodeWithText("Table").assertIsDisplayed() // her table
     } // end of test
 

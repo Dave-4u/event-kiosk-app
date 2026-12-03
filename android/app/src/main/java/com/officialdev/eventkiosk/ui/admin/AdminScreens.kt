@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size // fixed size
 import androidx.compose.foundation.layout.width // fixed width
 import androidx.compose.foundation.lazy.LazyColumn // scrolling list
 import androidx.compose.foundation.lazy.items // list items
+import androidx.compose.foundation.verticalScroll // v1.3: lets the order screen scroll
 import androidx.compose.foundation.rememberScrollState // remembers scroll position
 import androidx.compose.foundation.shape.CircleShape // circle
 import androidx.compose.foundation.shape.RoundedCornerShape // rounded corners
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons // built-in icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp // sign-out icon
 import androidx.compose.material.icons.automirrored.filled.List // list icon (Menu tab)
 import androidx.compose.material.icons.filled.Add // plus icon
+import androidx.compose.material.icons.filled.Delete // v1.3: bin icon for deleting an event
 import androidx.compose.material.icons.filled.DateRange // calendar icon (Events tab)
 import androidx.compose.material.icons.filled.Face // person face icon (Staff)
 import androidx.compose.material.icons.filled.Home // house icon (Home tab)
@@ -72,6 +74,15 @@ import com.officialdev.eventkiosk.ui.components.PillButton // pill button
 import com.officialdev.eventkiosk.ui.components.PrimaryButton // big orange button
 import com.officialdev.eventkiosk.ui.components.ScreenHeader // header row
 import com.officialdev.eventkiosk.ui.components.StatusPill // status chip
+import com.officialdev.eventkiosk.Screen // v1.3: to open Activity and order screens
+import com.officialdev.eventkiosk.data.Event // v1.3: an event (for Delete)
+import com.officialdev.eventkiosk.data.Guest // v1.3: a guest (for Remove)
+import com.officialdev.eventkiosk.data.MenuSection // v1.3: the five menu sections
+import com.officialdev.eventkiosk.ui.components.ComplaintPill // v1.3: Complaint / Sorted chip
+import com.officialdev.eventkiosk.ui.components.ConfirmDialog // v1.3: "are you sure?" before deletes
+import com.officialdev.eventkiosk.ui.components.DateField // v1.3: the real calendar date box
+import com.officialdev.eventkiosk.ui.components.DateText // v1.3: shows dates as "Sun, 14 Feb 2027"
+import com.officialdev.eventkiosk.ui.components.RowAction // v1.3: small "Remove" / "Suspend" links
 import com.officialdev.eventkiosk.ui.theme.Kiosk // our colours
 
 /** Admin home with the bottom bar: Home / Events / Guests / Menu / Orders. */
@@ -177,14 +188,27 @@ private fun DashboardTab(vm: AppViewModel) { // numbers + latest activity
                 } // end of Row
             } // end of Column
         } // end of item
-        item { // section title
-            Text("Latest activity", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 8.dp)) // title
+        if (s.openComplaints > 0) { // v1.3: guests are waiting on a complaint
+            item { // a soft red nudge
+                Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) { // spacing
+                    KioskCard(background = Kiosk.RedSoft, onClick = { vm.openActivity() }) { // tap to see them in Activity
+                        Text(if (s.openComplaints == 1) "1 guest complaint is waiting" else "${s.openComplaints} guest complaints are waiting", style = MaterialTheme.typography.titleMedium) // headline
+                        Text("The staff who resolved them have been told. Tap to see who →", style = MaterialTheme.typography.bodyMedium, color = Kiosk.Red) // link
+                    } // end of KioskCard
+                } // end of Box
+            } // end of item
+        } // end of complaints nudge
+        item { // section title (v1.3: tap "See all" to open Activity)
+            Row(Modifier.fillMaxWidth().padding(16.dp, 20.dp, 12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) { // title + link
+                Text("Latest activity", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)) // title
+                RowAction("See all →", { vm.openActivity() }, modifier = Modifier.testTag("openActivity")) // open the Activity screen
+            } // end of Row
         } // end of item
         if (s.latest.isEmpty()) { // no orders yet
             item { EmptyState("🌙", "All calm", "No orders yet. They'll show up here the moment guests start ordering.") } // friendly
         } // end of if
         items(s.latest, key = { it.id }) { o -> // each recent order
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { OrderRow(o) } // its row
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { OrderRow(o) { vm.openAdminOrder(o.id) } } // its row (v1.3: tap for who took and resolved it)
         } // end of items
     } // end of LazyColumn
 } // end of DashboardTab
@@ -198,8 +222,8 @@ private fun StatCard(label: String, value: Int, modifier: Modifier, color: Color
 } // end of StatCard
 
 @Composable // draws UI
-private fun OrderRow(o: Order) { // one order line (dashboard and Orders tab)
-    KioskCard(padding = PaddingValues(14.dp)) { // card
+private fun OrderRow(o: Order, onClick: (() -> Unit)? = null) { // one order line (dashboard, Orders tab and v1.3 Activity)
+    KioskCard(padding = PaddingValues(14.dp), onClick = onClick, modifier = Modifier.testTag("adminOrder-${o.id}")) { // card (v1.3: tappable)
         Row(verticalAlignment = Alignment.CenterVertically) { // side by side
             Column(Modifier.weight(1f)) { // text
                 Text("${o.number} · Table ${o.guest.table}, Seat ${o.guest.seat}", style = MaterialTheme.typography.titleMedium) // where
@@ -211,9 +235,13 @@ private fun OrderRow(o: Order) { // one order line (dashboard and Orders tab)
             Spacer(Modifier.width(8.dp)) // gap
             Column(horizontalAlignment = Alignment.End) { // right side
                 StatusPill(o.orderStatus) // status
+                o.complaint?.let { Spacer(Modifier.height(4.dp)); ComplaintPill(it.isOpen) } // v1.3: complaint chip
                 Text(o.timeLabel, style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted) // time
             } // end of Column
         } // end of Row
+        if (o.orderStatus == OrderStatus.RESOLVED) { // v1.3: who resolved it, right on the row
+            Text("Resolved by ${o.resolvedLabel}", style = MaterialTheme.typography.labelSmall, color = if (o.resolvedBy != null) Kiosk.Green else Kiosk.Muted, modifier = Modifier.padding(top = 6.dp)) // "Not recorded" for older orders
+        } // end of resolver line
     } // end of KioskCard
 } // end of OrderRow
 
@@ -221,6 +249,7 @@ private fun OrderRow(o: Order) { // one order line (dashboard and Orders tab)
 @Composable // draws UI
 private fun EventsTab(vm: AppViewModel) { // list + add
     var adding by remember { mutableStateOf(false) } // is the "new event" dialog open?
+    var deleting by remember { mutableStateOf<Event?>(null) } // v1.3: which event is waiting for "are you sure?"
     Column(Modifier.fillMaxSize()) { // page
         ScreenHeader("Events", "${vm.events.size} on the calendar") { // header
             HeaderIcon(Icons.Filled.Add, "Add event") { adding = true } // open dialog
@@ -233,11 +262,17 @@ private fun EventsTab(vm: AppViewModel) { // list + add
                         Column(Modifier.weight(1f)) { // text
                             Text(e.name, style = MaterialTheme.typography.titleMedium) // name
                             Text( // date · venue
-                                listOf(e.date, e.venue).filter { it.isNotBlank() }.joinToString(" · "), // text
+                                listOf(if (e.date.isNotBlank()) DateText.friendly(e.date) else "", e.venue).filter { it.isNotBlank() }.joinToString(" · "), // text (v1.3: "Sun, 14 Feb 2027")
                                 style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, // small grey
                             ) // end of Text
                         } // end of Column
                         Text("${e.guestCount} guests", style = MaterialTheme.typography.labelMedium, color = Kiosk.Orange) // count
+                        Spacer(Modifier.width(4.dp)) // gap
+                        Box( // v1.3: a small bin to delete the event
+                            Modifier.size(36.dp).clip(CircleShape).clickable(role = Role.Button) { deleting = e } // round tap area
+                                .semantics { contentDescription = "Delete ${e.name}" }, // a clear name for tests and screen readers
+                            contentAlignment = Alignment.Center, // centre the icon
+                        ) { Icon(Icons.Filled.Delete, null, tint = Kiosk.Muted, modifier = Modifier.size(20.dp)) } // grey bin
                     } // end of Row
                 } // end of KioskCard
             } // end of items
@@ -246,19 +281,28 @@ private fun EventsTab(vm: AppViewModel) { // list + add
     if (adding) { // the dialog
         var name by remember { mutableStateOf("") } // typed name
         var venue by remember { mutableStateOf("") } // typed venue
-        var date by remember { mutableStateOf("") } // typed date
+        var date by remember { mutableStateOf("") } // the picked date, as yyyy-MM-dd
         FormDialog("New event", onClose = { adding = false }, onSave = { vm.addEvent(name, venue, date) { adding = false } }) { // save closes it
             KioskField(name, { name = it }, "Event name", placeholder = "Adebayo Wedding") // name box
             KioskField(venue, { venue = it }, "Venue", placeholder = "Eko Hotel, Lagos") // venue box
-            KioskField(date, { date = it }, "Date", placeholder = "2026-12-24") // date box
+            DateField(date, { date = it }, "Date") // v1.3: tap to pick the day on a real calendar (no typing "2027-...")
+            Text("It starts with the default menu. Switch off what you don't have in the Menu tab.", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // v1.3: what happens next
         } // end of FormDialog
     } // end of if
+    deleting?.let { e -> // v1.3: "are you sure?" before deleting an event
+        ConfirmDialog( // the box
+            title = "Delete ${e.name}?", // the question
+            body = "This removes the event, its ${e.guestCount} guest${if (e.guestCount == 1) "" else "s"} (their codes stop working), every order and its menu. It can't be undone.", // exactly what goes
+            confirm = "Delete event", onConfirm = { vm.deleteEvent(e) }, onDismiss = { deleting = null }, // yes / no
+        ) // end of ConfirmDialog
+    } // end of let
 } // end of EventsTab
 
 // ---------------------------------------------------------------- Guests & Codes
 @Composable // draws UI
 private fun GuestsTab(vm: AppViewModel) { // guest list with codes
     var adding by remember { mutableStateOf(false) } // is the "new guest" dialog open?
+    var removing by remember { mutableStateOf<Guest?>(null) } // v1.3: which guest is waiting for "are you sure?"
     Column(Modifier.fillMaxSize()) { // page
         ScreenHeader("Guests & codes", "Share each code with its guest") { // header
             HeaderIcon(Icons.Filled.Refresh, "Refresh") { vm.loadAdmin() } // refresh
@@ -291,14 +335,18 @@ private fun GuestsTab(vm: AppViewModel) { // guest list with codes
                             ) // end of Text
                         } // end of Column
                     } // end of Row
-                    Text( // "Share invite" sits under the row, so the card stays tidy
-                        "Share invite", // the label
-                        style = MaterialTheme.typography.labelMedium, color = Kiosk.Orange, fontWeight = FontWeight.SemiBold, // orange, like a button
-                        modifier = Modifier // start of modifier
-                            .padding(top = 10.dp) // a little air under the row
-                            .clickable { vm.shareInvite(context, g) } // open the share sheet with the card, the words and the link
-                            .semantics { contentDescription = "Share invite for ${g.name}" }, // a clear name for tests and screen readers
-                    ) // end of Text
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { // v1.3: Share and Remove side by side under the row
+                        Text( // "Share invite" (the admin shares it; the guest's own screen no longer has a share card)
+                            "Share invite", // the label
+                            style = MaterialTheme.typography.labelMedium, color = Kiosk.Orange, fontWeight = FontWeight.SemiBold, // orange, like a button
+                            modifier = Modifier // start of modifier
+                                .padding(top = 4.dp, end = 12.dp) // a little air
+                                .clickable { vm.shareInvite(context, g) } // open the share sheet with the card, the words and the link
+                                .semantics { contentDescription = "Share invite for ${g.name}" }, // a clear name for tests and screen readers
+                        ) // end of Text
+                        Spacer(Modifier.weight(1f)) // push Remove to the right
+                        RowAction("Remove", { removing = g }, danger = true, modifier = Modifier.semantics { contentDescription = "Remove ${g.name}" }) // v1.3: delete this guest
+                    } // end of Row
                 } // end of KioskCard
             } // end of items
         } // end of LazyColumn
@@ -317,6 +365,13 @@ private fun GuestsTab(vm: AppViewModel) { // guest list with codes
             } // end of Row
         } // end of FormDialog
     } // end of if
+    removing?.let { g -> // v1.3: "are you sure?" before removing a guest
+        ConfirmDialog( // the box
+            title = "Remove ${g.firstName}?", // the question
+            body = "${g.name} and their orders will be deleted. Their code ${g.inviteCode} stops working and their phone is signed out.", // exactly what goes
+            confirm = "Remove guest", onConfirm = { vm.deleteGuest(g) }, onDismiss = { removing = null }, // yes / no
+        ) // end of ConfirmDialog
+    } // end of let
 } // end of GuestsTab
 
 // ---------------------------------------------------------------- Menu
@@ -329,12 +384,15 @@ private fun MenuTab(vm: AppViewModel) { // menu with on/off switches
         } // end of header
         EventPicker(vm) // choose event
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // list
-            if (vm.adminMenu.isEmpty()) item { EmptyState("🥘", "Empty menu", "Add the first dish for this event.") } // empty
-            vm.adminMenu.forEachIndexed { i, m -> // each item, with a heading where the category changes
-                if (i == 0 || vm.adminMenu[i - 1].category != m.category) { // first item of Food or of Drinks
-                    val n = vm.adminMenu.count { it.category == m.category } // how many in this section
-                    item(key = "h-${m.category}-$i") { MenuSectionHeader(if (m.category == "drink") "Drinks" else "Food", n) } // the heading
-                } // end of heading
+            if (vm.adminMenu.isEmpty()) { // v1.3: an empty menu (an event made before 1.3) can get the default menu in one tap
+                item { EmptyState("🥘", "Empty menu", "Start from the default menu and switch off what you don't have, or add dishes one by one.") } // empty
+                item { Box(Modifier.padding(top = 4.dp)) { PrimaryButton("Add the default menu", onClick = { vm.fillDefaultMenu() }, loading = vm.busy) } } // fill it
+            } // end of empty
+            val grouped = MenuSection.entries.map { sec -> sec to vm.adminMenu.filter { it.section == sec } }.filter { it.second.isNotEmpty() } // v1.3: the five sections, in menu order
+            grouped.forEach { (sec, list) -> // each section
+                val off = list.count { !it.available } // how many are switched off here
+                item(key = "h-${sec.apiValue}") { MenuSectionHeader(if (off > 0) "${sec.label} · $off off" else sec.label, list.size) } // e.g. "Protein · 2 off   13"
+                list.forEach { m -> // each item in this section
                 item(key = m.id) { // the item's card
                 KioskCard(background = if (m.available) Kiosk.Card else Kiosk.Disabled) { // grey when off
                     Row(verticalAlignment = Alignment.CenterVertically) { // side by side
@@ -356,21 +414,27 @@ private fun MenuTab(vm: AppViewModel) { // menu with on/off switches
                     } // end of Row
                 } // end of KioskCard
                 } // end of item
-            } // end of forEachIndexed
+                } // end of section items
+            } // end of sections
         } // end of LazyColumn
         Box(Modifier.padding(16.dp)) { PrimaryButton("Add item", onClick = { adding = true }) } // open dialog
     } // end of page
     if (adding) { // the dialog
         var name by remember { mutableStateOf("") } // typed name
         var desc by remember { mutableStateOf("") } // typed description
-        var drink by remember { mutableStateOf(false) } // is it a drink?
+        var section by remember { mutableStateOf(MenuSection.FOOD) } // v1.3: which of the five sections
+        var everyEvent by remember { mutableStateOf(false) } // v1.3: also put it on the default menu for new events?
         FormDialog("New menu item", onClose = { adding = false }, // the dialog
-            onSave = { vm.addMenuItem(name, desc, if (drink) "drink" else "food") { adding = false } }) { // save closes it
+            onSave = { vm.addMenuItem(name, desc, section.apiValue, everyEvent) { adding = false } }) { // save closes it
             KioskField(name, { name = it }, "Name", placeholder = "Asun") // name box
-            KioskField(desc, { desc = it }, "Short description", placeholder = "Spicy grilled goat meat") // description box
-            Row(verticalAlignment = Alignment.CenterVertically) { // drink switch row
-                Text("It's a drink", Modifier.weight(1f)) // label
-                Switch(drink, { drink = it }, colors = SwitchDefaults.colors(checkedTrackColor = Kiosk.Orange)) // switch
+            KioskField(desc, { desc = it }, if (section == MenuSection.ALCOHOL) "Short description (start with \"Alcoholic (18+).\" for the badge)" else "Short description", placeholder = "Spicy grilled goat meat") // description box
+            Text("Section", style = MaterialTheme.typography.labelMedium, color = Kiosk.Muted) // v1.3: label for the chips
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { // v1.3: one chip per section
+                MenuSection.entries.forEach { sec -> PillButton(sec.label, { section = sec }, filled = sec == section) } // filled = chosen
+            } // end of Row
+            Row(verticalAlignment = Alignment.CenterVertically) { // v1.3: default-menu switch row
+                Text("Also on the default menu for new events", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium) // label
+                Switch(everyEvent, { everyEvent = it }, colors = SwitchDefaults.colors(checkedTrackColor = Kiosk.Orange)) // switch
             } // end of Row
         } // end of FormDialog
     } // end of if
@@ -393,7 +457,7 @@ private fun OrdersTab(vm: AppViewModel) { // filterable order list
         val shown = vm.adminOrders.filter { vm.adminOrderFilter == null || it.orderStatus == vm.adminOrderFilter } // apply filter (live updates too)
         LazyColumn(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // list
             if (shown.isEmpty()) item { EmptyState("🧾", "No orders here", "Try another filter, or wait for guests to order.") } // empty
-            items(shown, key = { it.id }) { OrderRow(it) } // each order
+            items(shown, key = { it.id }) { o -> OrderRow(o) { vm.openAdminOrder(o.id) } } // each order (v1.3: tap for details and Delete)
         } // end of LazyColumn
     } // end of page
 } // end of OrdersTab
@@ -403,6 +467,7 @@ private fun OrdersTab(vm: AppViewModel) { // filterable order list
 fun AdminStaffScreen(vm: AppViewModel) { // sign-up requests (main admin) + team list + add
     var adding by remember { mutableStateOf(false) } // is the "new staff" dialog open?
     var rejecting by remember { mutableStateOf<User?>(null) } // which request is waiting for "are you sure?"
+    var pending by remember { mutableStateOf<Pair<String, User>?>(null) } // v1.3: a staff action waiting for "are you sure?" (what, who)
     val isOwner = vm.user?.isOwner == true // only the main admin approves
     Column(Modifier.fillMaxSize()) { // page
         ScreenHeader("Staff", "Who's working the event", onBack = { vm.back() }) // header
@@ -421,7 +486,7 @@ fun AdminStaffScreen(vm: AppViewModel) { // sign-up requests (main admin) + team
                 item { SectionTitle("The team") } // next section title
             } // end of requests section
             items(vm.staffList, key = { it.id }) { u -> // each person
-                KioskCard(padding = PaddingValues(14.dp)) { // card
+                KioskCard(padding = PaddingValues(14.dp), background = if (u.isSuspended) Kiosk.Disabled else Kiosk.Card, modifier = Modifier.testTag("staff-${u.id}")) { // card (v1.3: grey while suspended)
                     Row(verticalAlignment = Alignment.CenterVertically) { // side by side
                         Initials(u.name) // initials
                         Spacer(Modifier.width(12.dp)) // gap
@@ -431,8 +496,17 @@ fun AdminStaffScreen(vm: AppViewModel) { // sign-up requests (main admin) + team
                         } // end of Column
                         Box(Modifier.size(8.dp).clip(CircleShape).background(if (u.role == "admin") Kiosk.Orange else Kiosk.Green)) // role dot
                         Spacer(Modifier.width(6.dp)) // gap
-                        Text(roleLabel(u), style = MaterialTheme.typography.labelSmall, color = Kiosk.Muted) // role
+                        Text(roleLabel(u), style = MaterialTheme.typography.labelSmall, color = if (u.isSuspended) Kiosk.Red else Kiosk.Muted) // role (v1.3: "Suspended" in red)
                     } // end of Row
+                    if (vm.canManage(u)) { // v1.3: the actions this admin is allowed to take on this person
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { // small links in a row
+                            if (u.isSuspended) RowAction("Bring back", { pending = "unsuspend" to u }, modifier = Modifier.testTag("unsuspend-${u.id}")) // undo a suspension
+                            else RowAction("Suspend", { pending = "suspend" to u }, modifier = Modifier.testTag("suspend-${u.id}")) // pause the account
+                            if (u.isAdmin && isOwner) RowAction("Make staff", { pending = "downgrade" to u }, modifier = Modifier.testTag("downgrade-${u.id}")) // main admin only
+                            Spacer(Modifier.weight(1f)) // push Delete to the right
+                            RowAction("Delete", { pending = "delete" to u }, danger = true, modifier = Modifier.testTag("delete-${u.id}")) // remove for good
+                        } // end of Row
+                    } // end of actions
                 } // end of KioskCard
             } // end of items
         } // end of LazyColumn
@@ -455,6 +529,14 @@ fun AdminStaffScreen(vm: AppViewModel) { // sign-up requests (main admin) + team
             } // end of owner-only switch
         } // end of FormDialog
     } // end of if
+    pending?.let { (what, u) -> // v1.3: "are you sure?" for Suspend / Bring back / Make staff / Delete
+        when (what) { // one box per action, with plain words about what happens
+            "suspend" -> ConfirmDialog("Suspend ${u.firstName}?", "${u.name} is signed out straight away and can't sign in until you bring them back.", "Suspend", { vm.suspendStaff(u) }, { pending = null }) // pause
+            "unsuspend" -> ConfirmDialog("Bring ${u.firstName} back?", "${u.name} will be able to sign in again.", "Bring back", { vm.unsuspendStaff(u) }, { pending = null }, danger = false) // undo
+            "downgrade" -> ConfirmDialog("Make ${u.firstName} regular staff?", "${u.name} keeps their account but loses the admin screens. Their phone switches to staff orders right away.", "Make staff", { vm.downgradeStaff(u) }, { pending = null }) // admin -> staff
+            else -> ConfirmDialog("Delete ${u.firstName}'s account?", "${u.name} is signed out and removed for good. Orders they handled keep their name in Activity.", "Delete account", { vm.deleteStaff(u) }, { pending = null }) // remove
+        } // end of when
+    } // end of let
     rejecting?.let { a -> // the "are you sure?" box for Reject
         AlertDialog( // the pop-up
             onDismissRequest = { rejecting = null }, // tap outside = keep the request
@@ -468,6 +550,7 @@ fun AdminStaffScreen(vm: AppViewModel) { // sign-up requests (main admin) + team
 } // end of AdminStaffScreen
 
 private fun roleLabel(u: User): String = when { // the little label on the right of a team card
+    u.isSuspended -> "Suspended" // v1.3: paused by an admin
     u.isOwner -> "Main admin" // the owner
     u.role == "admin" -> "Admin" // other admins
     else -> "Staff" // everyone else
@@ -500,6 +583,78 @@ private fun RequestCard(a: User, onApprove: () -> Unit, onReject: () -> Unit) { 
         } // end of Row
     } // end of KioskCard
 } // end of RequestCard
+
+// ---------------------------------------------------------------- Activity (v1.3)
+/** Every recent order, most recently changed first, with who took it and who resolved it. Tap one for the full story. */
+@Composable // draws UI
+fun AdminActivityScreen(vm: AppViewModel) { // start of AdminActivityScreen
+    Column(Modifier.fillMaxSize()) { // page
+        ScreenHeader("Activity", "Who took and who resolved each order", onBack = { vm.back() }) { // header
+            HeaderIcon(Icons.Filled.Refresh, "Refresh") { vm.loadActivity() } // refresh
+        } // end of header
+        LazyColumn(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // list
+            if (vm.activity.isEmpty()) item { EmptyState("🌙", "Nothing yet", "Orders show up here as soon as guests start ordering.") } // empty
+            items(vm.activity, key = { it.id }) { o -> OrderRow(o) { vm.openAdminOrder(o.id) } } // each order
+            item { // a quiet note about orders from before this version
+                Text( // the words
+                    "\"Not recorded\" means the order was resolved before this version of the app, which didn't save who resolved it.", // honest
+                    style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted, modifier = Modifier.padding(vertical = 12.dp), // small grey
+                ) // end of Text
+            } // end of item
+        } // end of LazyColumn
+    } // end of page
+} // end of AdminActivityScreen
+
+/** v1.3: one order in full for the admin: items, where, who took it, who resolved it, any complaint, and Delete. */
+@Composable // draws UI
+fun AdminOrderScreen(vm: AppViewModel, orderId: Int) { // start of AdminOrderScreen
+    val o = vm.adminOrderById(orderId) // find it
+    var deleting by remember { mutableStateOf(false) } // "are you sure?" open?
+    Column(Modifier.fillMaxSize()) { // page
+        ScreenHeader("Order ${o?.number ?: ""}", o?.let { "Placed ${it.timeLabel}" }, onBack = { vm.back() }) // header
+        if (o == null) { EmptyState("🔎", "Order not found", "It may have been deleted. Go back and refresh."); return@Column } // missing
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { // middle
+            KioskCard(background = Kiosk.OrangeSoft) { // where it went
+                Text("Table ${o.guest.table} · Seat ${o.guest.seat}", style = MaterialTheme.typography.headlineMedium) // table + seat
+                Text("for ${o.guest.name}", style = MaterialTheme.typography.bodyMedium) // guest
+            } // end of KioskCard
+            KioskCard { // the items
+                Row(verticalAlignment = Alignment.CenterVertically) { // title line
+                    Text("Items (${o.itemCount})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f)) // count
+                    StatusPill(o.orderStatus) // status
+                } // end of Row
+                o.items.forEach { Text("${it.qty} × ${it.name}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) } // each line
+                if (o.note.isNotBlank()) Text("Note: ${o.note}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // note
+            } // end of KioskCard
+            KioskCard { // who did what
+                Text("Who handled it", style = MaterialTheme.typography.titleMedium) // title
+                Spacer(Modifier.height(6.dp)) // gap
+                PersonLine("Taken by", o.handledBy?.name ?: if (o.orderStatus == OrderStatus.RECEIVED) "Nobody yet" else "Not recorded") // who took it
+                PersonLine("Resolved by", if (o.orderStatus == OrderStatus.RESOLVED) o.resolvedLabel else "Not resolved yet", o.resolvedAt?.let { if (it.length >= 16) it.substring(11, 16) else it }) // who resolved it, and when
+            } // end of KioskCard
+            o.complaint?.let { c -> // the guest's complaint, if any
+                KioskCard(background = if (c.isOpen) Kiosk.RedSoft else Kiosk.GreenSoft) { // red while open, green once sorted
+                    Text(if (c.isOpen) "Complaint waiting" else "Complaint sorted", style = MaterialTheme.typography.titleMedium) // headline
+                    Text("\"${c.message}\"", style = MaterialTheme.typography.bodyMedium) // their words
+                    Text(if (c.isOpen) "${o.resolvedBy?.name ?: "The team"} has been asked to put it right." else "Sorted by ${c.fixedBy?.name ?: "the team"}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // who
+                    if (c.isOpen) { Spacer(Modifier.height(8.dp)); PillButton("Mark it sorted myself", { vm.rectify(o.id) }, filled = false) } // admins can step in
+                } // end of KioskCard
+            } // end of complaint
+        } // end of middle
+        Box(Modifier.padding(16.dp)) { // bottom
+            RowAction("Delete this order", { deleting = true }, danger = true, modifier = Modifier.fillMaxWidth().testTag("deleteOrder")) // remove it
+        } // end of Box
+    } // end of page
+    if (deleting && o != null) ConfirmDialog("Delete order ${o.number}?", "It disappears for staff and for ${o.guest.name}. This can't be undone.", "Delete order", { vm.deleteOrder(o) }, { deleting = false }) // are you sure?
+} // end of AdminOrderScreen
+
+@Composable // draws UI
+private fun PersonLine(label: String, name: String, time: String? = null) { // v1.3: "Resolved by   Kemi Okon · 21:40"
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { // label left, name right
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = Kiosk.Muted, modifier = Modifier.weight(1f)) // label
+        Text(if (time != null) "$name · $time" else name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) // name (and time)
+    } // end of Row
+} // end of PersonLine
 
 @Composable // draws UI
 private fun FormDialog(title: String, onClose: () -> Unit, onSave: () -> Unit, fields: @Composable () -> Unit) { // shared pop-up form

@@ -30,6 +30,7 @@ object Kiosk { // all our colours in one place
     val Amber = Color(0xFFF08C00)      // "being handled"
     val AmberSoft = Color(0xFFFFF0D6)  // soft amber chip
     val Red = Color(0xFFC92A2A)        // errors
+    val RedSoft = Color(0xFFFBE4E4)    // v1.3: soft red behind complaint cards and the Delete chip
 } // end of Kiosk
 
 val Inter = FontFamily( // the Inter font, bundled in res/font

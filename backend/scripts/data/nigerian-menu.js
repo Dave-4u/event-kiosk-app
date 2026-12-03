@@ -3,8 +3,11 @@
 // The app has no price or tag fields, so alcoholic drinks start their description with "Alcoholic (18+)".
 
 const A = 'Alcoholic (18+). '; // the label put in front of every alcoholic drink's description
+const P = 'protein'; // v1.3: marks a dish from the "Proteins and grills" part below, so the app shows it under Protein
+const S = 'small_chops'; // v1.3: marks a dish from the "Small chops" and "Desserts" parts, shown under "Small chops & snacks"
+// v1.3: dishes with no third value are plain Food (rice, soups, swallows, sides). Drinks are split by the "Alcoholic (18+)" label.
 
-const FOOD = [ // every food item: [name, short description]
+const FOOD = [ // every food item: [name, short description, section (only for Protein / Small chops; empty = Food)]
   // ---- Rice ----
   ['Party Jollof Rice', 'Smoky, firewood-style jollof with that proper "bottom-pot" flavour.'], // the classic
   ['Native Jollof (Palm Oil Rice)', 'Palm oil rice with smoked fish, crayfish and ugu. Tastes like home.'], // village-style jollof
@@ -33,32 +36,32 @@ const FOOD = [ // every food item: [name, short description]
   ['Fufu (Akpu)', 'Fermented cassava fufu, soft and light.'], // swallow
   ['Wheat Swallow', 'Light wheat swallow for those watching their carbs.'], // swallow
   // ---- Proteins and grills ----
-  ['Beef Suya', 'Thin beef strips with yaji spice, onions and tomatoes. Spicy!'], // suya
-  ['Chicken Suya', 'Grilled chicken skewers rubbed with suya spice.'], // chicken suya
-  ['Asun (Peppered Goat Meat)', 'Smoky grilled goat meat tossed in hot pepper sauce. Spicy!'], // asun
-  ['Peppered Chicken', 'Fried chicken tossed in a hot pepper and onion sauce.'], // peppered chicken
-  ['Peppered Turkey', 'Juicy turkey wings in spicy pepper sauce.'], // peppered turkey
-  ['Grilled Croaker Fish', 'Whole croaker grilled with pepper sauce, plantain and onions.'], // grilled fish
-  ['Goat Meat Pepper Soup', 'Hot, peppery broth with tender goat meat and uziza. Great when it rains.'], // pepper soup
-  ['Catfish Pepper Soup (Point and Kill)', 'Fresh catfish in a spicy, aromatic pepper soup.'], // catfish pepper soup
-  ['Nkwobi', 'Cow foot in spicy palm oil sauce with utazi, served in a wooden bowl.'], // nkwobi
-  ['Isi Ewu', 'Goat head in spicy ugba and palm oil sauce. An Igbo party classic.'], // isi ewu
-  ['Gizzard Stew', 'Chicken gizzards simmered in peppery tomato stew.'], // gizzard
-  ['Assorted Meat', 'Beef, shaki, kpomo and roundabout in pepper sauce.'], // assorted
-  ['Fried Fish', 'Crispy fried titus fish with pepper sauce.'], // fried fish
+  ['Beef Suya', 'Thin beef strips with yaji spice, onions and tomatoes. Spicy!', P], // suya
+  ['Chicken Suya', 'Grilled chicken skewers rubbed with suya spice.', P], // chicken suya
+  ['Asun (Peppered Goat Meat)', 'Smoky grilled goat meat tossed in hot pepper sauce. Spicy!', P], // asun
+  ['Peppered Chicken', 'Fried chicken tossed in a hot pepper and onion sauce.', P], // peppered chicken
+  ['Peppered Turkey', 'Juicy turkey wings in spicy pepper sauce.', P], // peppered turkey
+  ['Grilled Croaker Fish', 'Whole croaker grilled with pepper sauce, plantain and onions.', P], // grilled fish
+  ['Goat Meat Pepper Soup', 'Hot, peppery broth with tender goat meat and uziza. Great when it rains.', P], // pepper soup
+  ['Catfish Pepper Soup (Point and Kill)', 'Fresh catfish in a spicy, aromatic pepper soup.', P], // catfish pepper soup
+  ['Nkwobi', 'Cow foot in spicy palm oil sauce with utazi, served in a wooden bowl.', P], // nkwobi
+  ['Isi Ewu', 'Goat head in spicy ugba and palm oil sauce. An Igbo party classic.', P], // isi ewu
+  ['Gizzard Stew', 'Chicken gizzards simmered in peppery tomato stew.', P], // gizzard
+  ['Assorted Meat', 'Beef, shaki, kpomo and roundabout in pepper sauce.', P], // assorted
+  ['Fried Fish', 'Crispy fried titus fish with pepper sauce.', P], // fried fish
   // ---- Small chops ----
-  ['Puff-Puff', 'Warm, soft, slightly sweet dough balls.'], // small chops
-  ['Samosa', 'Crispy pastry filled with spiced minced beef.'], // small chops
-  ['Spring Rolls', 'Golden rolls stuffed with vegetables.'], // small chops
-  ['Mosa', 'Sweet ripe-plantain fritters.'], // small chops
-  ['Gizdodo', 'Gizzard and fried plantain in pepper sauce.'], // small chops
-  ['Meat Pie', 'Buttery pastry with minced meat, potato and carrot.'], // small chops
-  ['Chicken Pie', 'Flaky pie filled with creamy chicken.'], // small chops
-  ['Sausage Roll', 'Crispy pastry wrapped around a sausage.'], // small chops
-  ['Scotch Egg', 'Boiled egg wrapped in seasoned meat and fried crisp.'], // small chops
-  ['Chin Chin', 'Crunchy, sweet fried dough bites. Hard to stop eating.'], // small chops
-  ['Peppered Snail', 'Big snails in spicy pepper sauce. Spicy!'], // small chops
-  ['Small Chops Platter', 'A bit of everything: puff-puff, samosa, spring roll, gizdodo and chicken.'], // platter
+  ['Puff-Puff', 'Warm, soft, slightly sweet dough balls.', S], // small chops
+  ['Samosa', 'Crispy pastry filled with spiced minced beef.', S], // small chops
+  ['Spring Rolls', 'Golden rolls stuffed with vegetables.', S], // small chops
+  ['Mosa', 'Sweet ripe-plantain fritters.', S], // small chops
+  ['Gizdodo', 'Gizzard and fried plantain in pepper sauce.', S], // small chops
+  ['Meat Pie', 'Buttery pastry with minced meat, potato and carrot.', S], // small chops
+  ['Chicken Pie', 'Flaky pie filled with creamy chicken.', S], // small chops
+  ['Sausage Roll', 'Crispy pastry wrapped around a sausage.', S], // small chops
+  ['Scotch Egg', 'Boiled egg wrapped in seasoned meat and fried crisp.', S], // small chops
+  ['Chin Chin', 'Crunchy, sweet fried dough bites. Hard to stop eating.', S], // small chops
+  ['Peppered Snail', 'Big snails in spicy pepper sauce. Spicy!', S], // small chops
+  ['Small Chops Platter', 'A bit of everything: puff-puff, samosa, spring roll, gizdodo and chicken.', S], // platter
   // ---- Sides and light meals ----
   ['Dodo (Fried Plantain)', 'Sweet ripe plantain, fried golden.'], // side
   ['Boli (Roasted Plantain)', 'Port Harcourt-style roasted plantain with groundnut or pepper sauce.'], // side
@@ -72,12 +75,12 @@ const FOOD = [ // every food item: [name, short description]
   ['Nigerian Salad', 'Coleslaw-style salad with baked beans, egg and salad cream. Vegetarian.'], // side
   ['Coleslaw', 'Fresh cabbage and carrot coleslaw. Vegetarian.'], // side
   // ---- Desserts ----
-  ['Fruit Salad', 'Fresh pineapple, watermelon, pawpaw and banana.'], // dessert
-  ['Coconut Candy', 'Sweet, chewy coconut candy, just like the ones from childhood.'], // dessert
-  ['Vanilla Ice Cream', 'Cold, creamy vanilla ice cream.'], // dessert
-  ['Chocolate Cake Slice', 'Moist chocolate cake. The celebrant would approve.'], // dessert
-  ['Doughnut', 'Soft, sugar-dusted doughnut.'], // dessert
-  ['Plantain Chips', 'Crunchy ripe and unripe plantain chips.'], // dessert / snack
+  ['Fruit Salad', 'Fresh pineapple, watermelon, pawpaw and banana.', S], // dessert
+  ['Coconut Candy', 'Sweet, chewy coconut candy, just like the ones from childhood.', S], // dessert
+  ['Vanilla Ice Cream', 'Cold, creamy vanilla ice cream.', S], // dessert
+  ['Chocolate Cake Slice', 'Moist chocolate cake. The celebrant would approve.', S], // dessert
+  ['Doughnut', 'Soft, sugar-dusted doughnut.', S], // dessert
+  ['Plantain Chips', 'Crunchy ripe and unripe plantain chips.', S], // dessert / snack
 ]; // end of FOOD
 
 const DRINKS = [ // every drink: [name, short description]
@@ -155,4 +158,4 @@ const EVENTS = [ // sample upcoming events: [name, venue, date YYYY-MM-DD]
   ['Class of 2027 Graduation Party', 'Landmark Event Centre, Victoria Island, Lagos', '2027-03-27'], // graduation
 ]; // end of EVENTS
 
-module.exports = { FOOD, DRINKS, EVENTS, ALCOHOL_LABEL: A }; // share with the script and tests
+module.exports = { FOOD, DRINKS, EVENTS, ALCOHOL_LABEL: A, PROTEIN: P, SMALL_CHOPS: S }; // share with the script and tests (v1.3 adds the two section names)

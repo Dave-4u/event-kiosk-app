@@ -16,6 +16,9 @@ class LiveUpdates { // start of the class
     var onAccountNew: (User) -> Unit = {} // called when someone signs up (main admin only)
     var onAccountUpdated: (User) -> Unit = {} // called when a sign-up is approved or rejected (main admin only)
     var onConnectionChanged: (Boolean) -> Unit = {} // called with true/false when we connect/disconnect
+    var onOrdersRemoved: (List<Int>) -> Unit = {} // v1.3: an admin deleted orders (or the guest/event they belonged to)
+    var onSessionEnded: (String) -> Unit = {} // v1.3: this account was suspended/deleted, or this guest removed or given a new code
+    var onSessionChanged: () -> Unit = {} // v1.3: this admin was made regular staff
 
     fun connect(baseUrl: String, token: String) { // opens the live connection
         disconnect() // close any old one first
@@ -31,6 +34,9 @@ class LiveUpdates { // start of the class
         s.on("menu:changed") { args -> parse<MenuItem>(args)?.let(onMenuChanged) } // menu changed
         s.on("account:new") { args -> parse<User>(args)?.let(onAccountNew) } // a new sign-up request
         s.on("account:updated") { args -> parse<User>(args)?.let(onAccountUpdated) } // a request was approved/rejected
+        s.on("orders:removed") { args -> parse<RemovedIds>(args)?.let { onOrdersRemoved(it.ids) } } // v1.3: orders deleted by an admin
+        s.on("session:ended") { args -> onSessionEnded(parse<SessionEnded>(args)?.reason.orEmpty()) } // v1.3: sign this phone out
+        s.on("session:changed") { onSessionChanged() } // v1.3: my role changed; reload who I am
         s.connect() // open it
         socket = s // remember it
     } // end of connect

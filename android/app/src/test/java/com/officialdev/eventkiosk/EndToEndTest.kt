@@ -133,6 +133,22 @@ class EndToEndTest { // start of the class
         api("POST", "/api/staff/orders/$orderId/resolve", "{}", staff) // they deliver it
         waitText("Enjoy your meal!") // arrived live
         shot("07-order-status-resolved") // screenshot
+
+        // v1.3: the resolved order stays on Ada's page, and she can complain to the person who resolved it
+        rule.onNodeWithTag("complainButton").performClick() // "Tell us what happened"
+        rule.onNodeWithTag("complaintField").performTextInput("The jollof came cold") // her words
+        rule.onNodeWithTag("sendComplaint").performClick() // send it
+        waitText("We've passed it on") // confirmation on her screen
+        waitText("Kemi resolved this order") // and it names who will come back
+        shot("07b-guest-complained") // screenshot
+        api("POST", "/api/staff/orders/$orderId/rectify", "{}", staff) // Kemi (who resolved it) sorts it on her phone
+        waitText("put it right after you told us") // arrived live
+        vm.back() // back to Ada's seat page
+        waitText("Your orders") // the list of her orders
+        rule.onNodeWithTag("myOrder-$orderId").assertExists() // the resolved order is still there
+        assertEquals(0, rule.onAllNodesWithText("Share my invite card").fetchSemanticsNodes().size) // v1.3: no share card on the guest's own page
+        assertEquals(0, rule.onAllNodesWithText("Your seat").fetchSemanticsNodes().size) // v1.3: no "Your seat" heading
+        shot("07c-guest-orders-stay") // screenshot
     } // end of test
 
     @Test fun b_staffSeesNewOrderLiveTakesAndResolvesIt() { // the staff journey
@@ -244,9 +260,62 @@ class EndToEndTest { // start of the class
         waitText("Welcome!") // first screen
         vm.openInvite("RVPB-XQMT") // as if they tapped eventkiosk://invite?code=RVPB-XQMT
         waitText("Welcome, Ada!") // Your Seat, already signed in
-        rule.onNodeWithText("Share my invite card").assertIsDisplayed() // they can re-share their card
+        assertEquals(0, rule.onAllNodesWithText("Share my invite card").fetchSemanticsNodes().size) // v1.3: the share card is admin-only now
         shot("24-opened-from-invite-link") // screenshot
     } // end of test
+
+    private fun adminSignIn() { // signs the demo main admin in through the real screens
+        rule.onNodeWithText("Catering staff and admins sign in here", substring = true).performClick() // open staff login
+        rule.onNodeWithTag("email").performTextInput("admin@kiosk.test") // the demo main admin
+        rule.onNodeWithTag("password").performTextInput("Admin@Kiosk2026") // demo password (from seed.sql)
+        rule.onNodeWithText("Sign in").performClick() // sign in
+        waitText("Dashboard") // in
+    } // end of adminSignIn
+
+    @Test fun g_adminActivityShowsWhoResolvedEachOrder() { // v1.3 item 9
+        adminSignIn() // sign in
+        rule.onNodeWithTag("openActivity").performClick() // "See all →"
+        waitText("Who took and who resolved each order") // the Activity screen
+        waitVm { vm.activity.isNotEmpty() } // loaded
+        waitText("Resolved by Kemi Okon") // the orders resolved in a_ and b_ name Kemi
+        shot("25-admin-activity") // screenshot
+    } // end of test
+
+    @Test fun h_newEventGetsTheDefaultMenuAndCanBeDeleted() { // v1.3 items 4, 5 and 6
+        adminSignIn() // sign in
+        var done = false // set when the event is saved
+        rule.runOnUiThread { vm.addEvent("Test Party", "Lekki", "2027-02-14") { done = true } } // what the dialog's Save does (the date comes from the calendar)
+        waitVm { done } // saved
+        val ev = vm.events.first { it.name == "Test Party" } // the new event
+        val admin = api("POST", "/api/auth/login", """{"email":"admin@kiosk.test","password":"Admin@Kiosk2026"}""").getString("token") // the admin's token
+        val menu = org.json.JSONArray(rawGet("/api/admin/menu?eventId=${ev.id}", admin)) // its menu, straight from the server
+        assertEquals(true, menu.length() >= 100) // it started with the default menu
+        rule.runOnUiThread { vm.deleteEvent(ev) } // what the bin + "Delete event" does
+        waitVm { vm.events.none { it.id == ev.id } } // gone from the list
+        assertEquals(0, org.json.JSONArray(rawGet("/api/admin/events", admin)).let { a -> (0 until a.length()).count { a.getJSONObject(it).getInt("id") == ev.id } }) // and from the database
+    } // end of test
+
+    @Test fun i_signInSurvivesTheAppBeingKilled() { // v1.3 item 1, against the real server
+        val store = com.officialdev.eventkiosk.data.SessionStore(ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("e2e_session", Context.MODE_PRIVATE), TestSealer) // a store with a test lock (no Keystore in Robolectric)
+        store.clear() // start clean
+        val first = AppViewModel(ApplicationProvider.getApplicationContext(), store) // the first app process
+        rule.runOnUiThread { first.enterCode("RVPB-XQMT") } // Ada signs in
+        waitVm { first.guest != null } // in
+        val second = AppViewModel(ApplicationProvider.getApplicationContext(), store) // the app was killed and opened again
+        assertEquals(Screen.YourSeat, second.screen) // straight to her seat
+        assertEquals("Ada Johnson", second.guest?.name) // as Ada
+        waitVm { store.load()?.token != null && second.myOrders.isNotEmpty() } // the server agreed and sent her orders
+        rule.runOnUiThread { second.signOut() } // Sign out
+        assertEquals(null, store.load()) // forgotten
+    } // end of test
+
+    private object TestSealer : com.officialdev.eventkiosk.data.Sealer { // a stand-in lock for tests only
+        override fun seal(plain: String) = plain.reversed() // "lock"
+        override fun open(sealed: String) = sealed.reversed() // "unlock"
+    } // end of TestSealer
+
+    private fun rawGet(path: String, token: String): String = // GET that returns the raw text (for JSON lists)
+        http.newCall(Request.Builder().url(url + path).header("Authorization", "Bearer $token").build()).execute().use { it.body!!.string() } // send and read
 
     companion object { // shared by the sign-up tests above
         private val NEW_EMAIL = "chioma.${System.currentTimeMillis()}@kiosk.test" // a fresh email every run

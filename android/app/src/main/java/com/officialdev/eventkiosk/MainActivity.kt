@@ -21,6 +21,8 @@ import androidx.compose.runtime.LaunchedEffect // run something when a value cha
 import androidx.compose.ui.Alignment // top/centre/bottom
 import androidx.compose.ui.Modifier // size, padding...
 import com.officialdev.eventkiosk.data.InviteLink // reads the invite code out of a deep link
+import com.officialdev.eventkiosk.ui.admin.AdminActivityScreen // v1.3: admin Activity
+import com.officialdev.eventkiosk.ui.admin.AdminOrderScreen // v1.3: admin order detail
 import com.officialdev.eventkiosk.ui.admin.AdminScreen // admin area
 import com.officialdev.eventkiosk.ui.admin.AdminStaffScreen // admin staff list
 import com.officialdev.eventkiosk.ui.components.Banner // the message banner
@@ -86,6 +88,8 @@ fun KioskApp(vm: AppViewModel) { // picks which screen to show
                 is Screen.OrderResolved -> OrderResolvedScreen(vm, s.orderId) // staff done
                 Screen.Admin -> AdminScreen(vm) // admin area
                 Screen.AdminStaff -> AdminStaffScreen(vm) // admin staff
+                Screen.AdminActivity -> AdminActivityScreen(vm) // v1.3: who took and resolved each order
+                is Screen.AdminOrder -> AdminOrderScreen(vm, s.orderId) // v1.3: one order in full, with Delete
             } // end of when
         } // end of AnimatedContent
         Box(Modifier.align(Alignment.TopCenter)) { // banner sits at the top

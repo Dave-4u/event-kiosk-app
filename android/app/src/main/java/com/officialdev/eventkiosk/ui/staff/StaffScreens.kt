@@ -5,6 +5,8 @@ import androidx.compose.animation.core.Spring // bouncy animation settings
 import androidx.compose.animation.core.animateFloatAsState // animate a number
 import androidx.compose.animation.core.spring // a spring animation
 import androidx.compose.foundation.background // paint a background
+import androidx.compose.foundation.rememberScrollState // v1.3: remembers scroll position
+import androidx.compose.foundation.verticalScroll // v1.3: lets the detail screen scroll
 import androidx.compose.foundation.layout.Arrangement // spacing
 import androidx.compose.foundation.layout.Box // stack things
 import androidx.compose.foundation.layout.Column // things under each other
@@ -55,6 +57,7 @@ import com.officialdev.eventkiosk.ui.components.PillButton // small pill button
 import com.officialdev.eventkiosk.ui.components.PrimaryButton // big orange button
 import com.officialdev.eventkiosk.ui.components.ScreenHeader // header row
 import com.officialdev.eventkiosk.ui.components.StatusPill // status chip
+import com.officialdev.eventkiosk.ui.components.ComplaintPill // v1.3: Complaint / Sorted chip
 import com.officialdev.eventkiosk.ui.theme.Kiosk // our colours
 
 // ---------------------------------------------------------------- Staff Login
@@ -109,6 +112,15 @@ fun LiveOrdersScreen(vm: AppViewModel) { // the staff's main list
             vm.staffTab, // chosen tab
         ) { vm.staffTab = it } // change tab
         Spacer(Modifier.height(12.dp)) // gap
+        vm.myComplaints.forEach { c -> // v1.3: complaints this person should sort sit on top of every tab, in soft red
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) { // spacing
+                KioskCard(background = Kiosk.RedSoft, onClick = { vm.go(Screen.OrderDetail(c.id)) }, modifier = Modifier.testTag("complaint-${c.id}")) { // tap to open it
+                    Text("${c.guest.name.split(" ").first()} at Table ${c.guest.table}, Seat ${c.guest.seat} needs you", style = MaterialTheme.typography.titleMedium) // who and where
+                    Text("\"${c.complaint?.message}\" · order ${c.number}", style = MaterialTheme.typography.bodyMedium) // what they said
+                    Text("Tap to see it, then mark it sorted →", style = MaterialTheme.typography.bodySmall, color = Kiosk.Red) // what to do
+                } // end of KioskCard
+            } // end of Box
+        } // end of complaints
         if (list.isEmpty()) { // nothing in this tab
             when (tab) { // a kind message per tab
                 OrderStatus.RECEIVED -> EmptyState("☕", "No orders yet", "The kitchen's quiet for now. New orders will pop up here by themselves.") // New
@@ -135,10 +147,16 @@ private fun OrderCard(o: Order, vm: AppViewModel) { // one order in the list
                 Text("${o.number} · Table ${o.guest.table}, Seat ${o.guest.seat}", style = MaterialTheme.typography.titleMedium) // where
                 Text("${o.guest.name} · ${o.timeLabel}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // who + when
             } // end of Column
-            StatusPill(o.orderStatus) // status chip
+            Column(horizontalAlignment = Alignment.End) { // chips on the right
+                StatusPill(o.orderStatus) // status chip
+                o.complaint?.let { Spacer(Modifier.height(4.dp)); ComplaintPill(it.isOpen) } // v1.3: complaint chip, if any
+            } // end of Column
         } // end of Row
         Spacer(Modifier.height(8.dp)) // gap
         Text(o.items.joinToString(", ") { "${it.qty}× ${it.name}" }, style = MaterialTheme.typography.bodyMedium) // what
+        if (o.orderStatus == OrderStatus.RESOLVED && o.resolvedBy != null) { // v1.3: on the Done tab, say who delivered it
+            Text("Resolved by ${o.resolvedLabel}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // e.g. "Resolved by Kemi Okon"
+        } // end of resolver line
         if (o.orderStatus != OrderStatus.RESOLVED) { // still to do
             Spacer(Modifier.height(10.dp)) // gap
             Row(verticalAlignment = Alignment.CenterVertically) { // bottom line
@@ -160,7 +178,7 @@ fun OrderDetailScreen(vm: AppViewModel, orderId: Int) { // one order in full
     Column(Modifier.fillMaxSize()) { // the page
         ScreenHeader("Order detail", o?.let { "${it.number} · placed ${it.timeLabel}" }, onBack = { vm.back() }) // header
         if (o == null) { EmptyState("🔎", "Order not found", "It may have been cleared. Go back and refresh."); return@Column } // missing
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) { // middle part
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { // middle part (v1.3: scrolls, room for the complaint)
             KioskCard(background = Kiosk.OrangeSoft) { // where to go, big and clear
                 Text("Take it to", style = MaterialTheme.typography.labelMedium, color = Kiosk.Muted) // label
                 Text("Table ${o.guest.table} · Seat ${o.guest.seat}", style = MaterialTheme.typography.headlineMedium) // table + seat
@@ -183,16 +201,34 @@ fun OrderDetailScreen(vm: AppViewModel, orderId: Int) { // one order in full
             } // end of KioskCard
             o.handledBy?.let { // if someone took it
                 Spacer(Modifier.height(10.dp)) // gap
-                Text("Being handled by ${it.name}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // who
+                Text(if (o.orderStatus == OrderStatus.RESOLVED) "Taken by ${it.name}" else "Being handled by ${it.name}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // who
             } // end of let
+            if (o.orderStatus == OrderStatus.RESOLVED && o.resolvedBy != null) { // v1.3: who resolved it
+                Text("Resolved by ${o.resolvedLabel}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // e.g. "Resolved by Kemi Okon"
+            } // end of resolver line
+            o.complaint?.let { c -> // v1.3: the guest's complaint, if any
+                Spacer(Modifier.height(12.dp)) // gap
+                KioskCard(background = if (c.isOpen) Kiosk.RedSoft else Kiosk.GreenSoft) { // red while waiting, green once sorted
+                    Text(if (c.isOpen) "The guest says it wasn't right" else "Complaint sorted", style = MaterialTheme.typography.titleMedium) // headline
+                    Text("\"${c.message}\"", style = MaterialTheme.typography.bodyMedium) // their words
+                    if (!c.isOpen) Text("Sorted by ${c.fixedBy?.name ?: "the team"}", style = MaterialTheme.typography.bodySmall, color = Kiosk.Muted) // who fixed it
+                } // end of KioskCard
+            } // end of complaint
         } // end of middle
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { // bottom action
             when (o.orderStatus) { // the right button for the step
                 OrderStatus.RECEIVED -> PrimaryButton("Take order", { vm.takeOrder(o.id) }, loading = vm.busy) // step 1
                 OrderStatus.BEING_HANDLED -> PrimaryButton("Mark as resolved", { vm.resolveOrder(o.id) }, loading = vm.busy) // step 2
-                OrderStatus.RESOLVED -> Text( // step 3
-                    "All done here. Nice work!", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Kiosk.Green, // green note
-                ) // end of Text
+                OrderStatus.RESOLVED -> when { // step 3
+                    o.hasOpenComplaint && vm.myComplaints.any { it.id == o.id } -> // v1.3: a complaint that's mine to sort
+                        PrimaryButton("I've sorted it", { vm.rectify(o.id) }, loading = vm.busy) // tell the guest it's fixed
+                    o.hasOpenComplaint -> Text( // someone else's complaint
+                        "${o.resolvedBy?.name?.split(" ")?.first() ?: "The resolver"} will sort this one.", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Kiosk.Muted, // grey note
+                    ) // end of Text
+                    else -> Text( // all good
+                        "All done here. Nice work!", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Kiosk.Green, // green note
+                    ) // end of Text
+                } // end of when
             } // end of when
         } // end of bottom
     } // end of page

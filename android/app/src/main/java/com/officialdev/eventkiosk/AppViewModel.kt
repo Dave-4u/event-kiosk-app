@@ -21,7 +21,9 @@ import com.officialdev.eventkiosk.data.LiveUpdates // Socket.IO connection
 import com.officialdev.eventkiosk.data.MenuItem // a dish or drink
 import com.officialdev.eventkiosk.data.Order // an order
 import com.officialdev.eventkiosk.data.OrderStatus // the three steps
+import com.officialdev.eventkiosk.data.SavedSession // v1.3: the sign-in we keep on the phone
 import com.officialdev.eventkiosk.data.ServerUrl // cleans up server addresses
+import com.officialdev.eventkiosk.data.SessionStore // v1.3: keeps people signed in after the app is closed
 import com.officialdev.eventkiosk.data.Stats // dashboard numbers
 import com.officialdev.eventkiosk.data.User // staff/admin account
 import kotlinx.coroutines.CancellationException // "this job was stopped on purpose"
@@ -42,6 +44,8 @@ sealed interface Screen { // a closed list of screens
     data class OrderResolved(val orderId: Int) : Screen // staff: "done!" moment
     data object Admin : Screen // admin: the tabbed area
     data object AdminStaff : Screen // admin: staff list
+    data object AdminActivity : Screen // v1.3: admin: who took and who resolved each order
+    data class AdminOrder(val orderId: Int) : Screen // v1.3: admin: one order in full, with Delete
 } // end of Screen
 
 enum class AdminTab(val label: String) { Home("Home"), Events("Events"), Guests("Guests"), Menu("Menu"), Orders("Orders") } // admin bottom bar tabs
@@ -50,7 +54,10 @@ enum class AdminTab(val label: String) { Home("Home"), Events("Events"), Guests(
  * Holds all app state and talks to the server.
  * Screens only read this state and call these functions; they never call the server directly.
  */
-class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the class
+class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloads keeps the one-argument constructor Android needs)
+    app: Application, // the running app
+    private val session: SessionStore = SessionStore.forApp(app), // v1.3: the saved sign-in (tests can pass their own)
+) : AndroidViewModel(app) { // a ViewModel that knows the app
 
     private val prefs = app.getSharedPreferences("kiosk", Context.MODE_PRIVATE) // small private settings file (only the server address)
 
@@ -87,6 +94,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
     var staffList by mutableStateOf<List<User>>(emptyList()); private set // the team
     var pendingAccounts by mutableStateOf<List<User>>(emptyList()); private set // sign-ups waiting for the main admin
     var adminEventId by mutableStateOf<Int?>(null) // which event the Guests/Menu tabs show
+    var activity by mutableStateOf<List<Order>>(emptyList()); private set // v1.3: the Activity list (newest change first)
 
     init { // runs once when the ViewModel is made
         live.onConnectionChanged = { ok -> viewModelScope.launch { liveConnected = ok } } // update the "live" dot (on the main thread)
@@ -95,7 +103,74 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         live.onMenuChanged = { m -> viewModelScope.launch { menuChanged(m) } } // the menu changed
         live.onAccountNew = { a -> viewModelScope.launch { accountRequested(a) } } // someone signed up (main admin only)
         live.onAccountUpdated = { a -> viewModelScope.launch { accountDecided(a) } } // a request was handled (maybe on another phone)
+        live.onOrdersRemoved = { ids -> viewModelScope.launch { ordersRemoved(ids) } } // v1.3: an admin deleted orders
+        live.onSessionEnded = { why -> viewModelScope.launch { sessionEnded(why) } } // v1.3: suspended / deleted / removed / new code
+        live.onSessionChanged = { viewModelScope.launch { checkSession() } } // v1.3: my role changed: ask the server who I am now
+        restoreSession() // v1.3: if someone was signed in before the app closed, put them straight back
     } // end of init
+
+    // ---------- v1.3: staying signed in ----------
+    /** Puts the saved sign-in back on screen at once (even with no network), then checks it with the server. */
+    private fun restoreSession() { // runs once, when the app (re)starts
+        val saved = session.load() ?: return // nobody was signed in: show the first screen as usual
+        api.token = saved.token // use the saved token
+        when { // who was it?
+            saved.guest != null -> { guest = saved.guest; resetTo(Screen.YourSeat) } // a guest: back to their seat
+            saved.user != null -> { // staff or admin
+                user = saved.user // their details
+                if (saved.user.isAdmin) { resetTo(Screen.Admin); adminTab = AdminTab.Home } else resetTo(Screen.LiveOrders) // their home screen
+            } // end of staff branch
+            else -> { session.clear(); api.token = null; return } // a broken save: forget it
+        } // end of when
+        checkSession(firstLoad = true) // now make sure the server still agrees, and load fresh data
+    } // end of restoreSession
+
+    /** Asks the server "am I still signed in?". Yes -> fresh token + data. No -> sign out. No network -> stay as we are. */
+    fun checkSession(firstLoad: Boolean = false) { // also called when an admin changes my role
+        if (api.token == null) return // not signed in
+        viewModelScope.launch { // in the background
+            try { // the server or network may say no
+                val r = api.session() // who am I now?
+                api.token = r.token // the renewed token (another 30 days)
+                val wasAdmin = user?.isAdmin == true // remember the old role
+                when { // which kind of sign-in
+                    r.guest != null -> { // a guest
+                        guest = r.guest // fresh seat details
+                        session.save(SavedSession(r.token, guest = r.guest)) // save the renewed sign-in
+                        live.connect(serverUrl, r.token) // live updates with the new token
+                        menu = api.guestMenu() // fresh menu
+                        myOrders = api.myOrders() // and orders (resolved ones too)
+                    } // end of guest
+                    r.user != null -> { // staff or admin
+                        user = r.user // fresh details (maybe a new role)
+                        session.save(SavedSession(r.token, user = r.user)) // save the renewed sign-in
+                        live.connect(serverUrl, r.token) // live updates with the new token (joins the right rooms)
+                        if (r.user.isAdmin) { // an admin
+                            if (!wasAdmin) { resetTo(Screen.Admin); adminTab = AdminTab.Home } // newly an admin: open the admin screens (a restore already did)
+                            loadAdmin(AdminTab.Home) // dashboard numbers
+                        } else { // staff
+                            if (wasAdmin) { // an admin was just made regular staff
+                                resetTo(Screen.LiveOrders) // switch to the staff screens
+                                say("You're now signed in as staff. The main admin changed your role.", error = false) // explain kindly
+                            } // end of downgrade
+                            orders = api.staffOrders() // the order list
+                        } // end of staff
+                    } // end of staff/admin
+                } // end of when
+            } catch (e: ApiException) { // the server (or network) said no
+                if (e.code == 401 || e.code == 403) sessionEnded("Your session ended. Please sign in again.") // no longer allowed: sign out
+                else if (e.code == 0) Log.i("EventKiosk", "Offline at start; keeping the saved sign-in") // no network: stay signed in, try later
+                else Log.w("EventKiosk", "Session check failed: ${e.code}") // server trouble: keep the sign-in, don't scare anyone
+            } catch (e: CancellationException) { throw e } // stopped on purpose
+            catch (e: Exception) { Log.e("EventKiosk", "Session check crashed", e) } // never crash the app over this
+        } // end of launch
+    } // end of checkSession
+
+    private fun sessionEnded(reason: String) { // v1.3: the server ended this sign-in (suspended, deleted, removed, new code)
+        if (guest == null && user == null) return // already signed out
+        signOut() // forget everything on this phone
+        say(reason.ifBlank { "Your session ended. Please sign in again." }) // tell them why
+    } // end of sessionEnded
 
     // ---------- navigation ----------
     fun go(s: Screen) { stack.add(s) } // open a screen on top
@@ -152,6 +227,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         if (guest != null || user != null) { // someone else (or staff) is signed in on this phone
             live.disconnect() // close their live updates
             api.token = null // forget their token
+            session.clear() // v1.3: and the saved sign-in (the new guest's is saved after their code is checked)
             guest = null; user = null // nobody signed in, so enterCode can sign the new guest in
             cart = Cart(); menu = emptyList(); myOrders = emptyList(); orders = emptyList() // clear leftover data
             stats = Stats(); guests = emptyList(); adminOrders = emptyList(); staffList = emptyList(); pendingAccounts = emptyList() // clear admin data
@@ -178,7 +254,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         if (code.isBlank()) { say("Please type the code on your invite card."); return } // nothing typed
         work { // talk to the server
             val r = api.guestLogin(code.trim()) // check the code
-            api.token = r.token // keep the token in memory only
+            api.token = r.token // use the token for every request
+            session.save(SavedSession(r.token, guest = r.guest)) // v1.3: remember the sign-in (locked with a Keystore key) so closing the app doesn't sign them out
             guest = r.guest // remember the guest
             cart = Cart() // empty tray
             live.connect(serverUrl, r.token) // open live updates
@@ -192,7 +269,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         if (email.isBlank() || password.isBlank()) { say("Please enter your email and password."); return } // missing fields
         work { // talk to the server
             val r = api.staffLogin(email.trim(), password) // the password goes to the server once and is never stored
-            api.token = r.token // keep the token in memory only
+            api.token = r.token // use the token for every request
+            session.save(SavedSession(r.token, user = r.user)) // v1.3: remember the sign-in (never the password) until they tap Sign out
             user = r.user // remember who signed in
             live.connect(serverUrl, r.token) // open live updates
             if (r.user.role == "admin") { // admins go to the dashboard
@@ -207,9 +285,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
     fun signOut() { // sign out and forget everything
         live.disconnect() // close live updates
         api.token = null // forget the token
+        session.clear() // v1.3: forget the saved sign-in too, so the next app start shows the first screen
         guest = null; user = null // nobody signed in
         cart = Cart(); menu = emptyList(); myOrders = emptyList(); orders = emptyList() // clear guest + staff data
         stats = Stats(); guests = emptyList(); adminOrders = emptyList(); staffList = emptyList(); pendingAccounts = emptyList() // clear admin data
+        activity = emptyList(); adminMenu = emptyList(); events = emptyList(); adminEventId = null // v1.3: clear the rest of the admin data too
         resetTo(Screen.EnterCode) // back to the first screen
     } // end of signOut
 
@@ -256,8 +336,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         myOrders = myOrders.map { if (it.id == id) o else it }.let { l -> if (l.any { it.id == id }) l else listOf(o) + l } // replace or add
     } // end of refreshMyOrder
 
+    fun complain(orderId: Int, message: String, done: () -> Unit) { // v1.3: "Not right? Tell us" on a resolved order
+        if (message.isBlank()) { say("Tell us what went wrong, in a few words."); return } // nothing typed
+        work { // talk to the server
+            val o = api.complain(orderId, message.trim()) // send it; the staff member who resolved it sees it straight away
+            myOrders = myOrders.map { if (it.id == o.id) o else it } // show it as "complaint sent"
+            val who = o.resolvedBy?.name?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() } // the resolver's first name, if known
+            say(if (who != null) "Thanks for telling us. $who has been asked to put it right." else "Thanks for telling us. The team has been asked to put it right.", error = false) // reassure them
+            done() // close the box
+        } // end of work
+    } // end of complain
+
     // ---------- staff ----------
     fun refreshOrders() = work { orders = api.staffOrders() } // reload the staff list
+
+    fun rectify(id: Int) = work { // v1.3: "I've sorted it" on a complaint
+        val o = api.rectify(id) // tell the server (it checks I'm the resolver, or an admin)
+        upsertOrder(o, false) // update every list
+        activity = activity.map { if (it.id == o.id) o else it } // and Activity
+        say("Thanks! ${o.guest.name.split(" ").first()} can see it's been sorted.", error = false) // good news
+    } // end of rectify
+
+    /** v1.3: open complaints this person should act on: their own, or any if they're an admin or the resolver is unknown. */
+    val myComplaints: List<Order> get() = orders.filter { o -> // from the staff order list
+        o.hasOpenComplaint && (user?.isAdmin == true || o.resolvedBy?.id == null || o.resolvedBy.id == user?.id) // mine to sort
+    } // end of myComplaints
 
     fun takeOrder(id: Int) = work { // "Take order"
         val o = api.takeOrder(id) // tell the server
@@ -283,13 +386,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
             if (list.any { it.id == o.id }) list.map { if (it.id == o.id) o else it } else listOf(o) + list // the merge
         if (guest != null && o.guest.id == guest?.id) { // it's my order (guest)
             val before = myOrders.firstOrNull { it.id == o.id }?.orderStatus // its old status
+            val wasOpen = myOrders.firstOrNull { it.id == o.id }?.hasOpenComplaint == true // v1.3: was a complaint waiting?
             myOrders = merge(myOrders) // update it
             if (before != null && before != o.orderStatus && o.orderStatus == OrderStatus.RESOLVED) { // it just got delivered
                 say("Your order ${o.number} has arrived. Enjoy!", error = false) // happy banner
             } // end of delivered check
+            if (wasOpen && o.complaint?.status == "fixed") { // v1.3: staff just sorted their complaint
+                say("${o.complaint.fixedBy?.name?.split(" ")?.first() ?: "The team"} has sorted your complaint on ${o.number}.", error = false) // let them know
+            } // end of fixed check
         } // end of guest branch
         if (user != null) { // staff or admin
+            val hadComplaint = orders.firstOrNull { it.id == o.id }?.hasOpenComplaint == true // v1.3: did we already know about a complaint?
             orders = merge(orders) // update the staff list
+            if (!hadComplaint && o.hasOpenComplaint && myComplaints.any { it.id == o.id }) { // v1.3: a new complaint for ME to sort
+                say("${o.guest.name.split(" ").first()} at Table ${o.guest.table} says ${o.number} wasn't right: \"${o.complaint?.message}\"") // red banner so it's noticed
+            } // end of complaint ping
+            if (activity.any { it.id == o.id }) activity = listOf(o) + activity.filter { it.id != o.id } // v1.3: Activity: most recent change on top
             if (user?.role == "admin") { // admin extras
                 adminOrders = merge(adminOrders) // orders tab
                 stats = stats.copy(latest = merge(stats.latest).take(5)) // latest activity
@@ -300,6 +412,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
             } // end of staff ping
         } // end of staff branch
     } // end of upsertOrder
+
+    private fun ordersRemoved(ids: List<Int>) { // v1.3: an admin deleted orders: drop them from every list
+        val gone = ids.toSet() // quick lookup
+        myOrders = myOrders.filter { it.id !in gone } // guest
+        orders = orders.filter { it.id !in gone } // staff
+        adminOrders = adminOrders.filter { it.id !in gone } // admin Orders tab
+        activity = activity.filter { it.id !in gone } // admin Activity
+        stats = stats.copy(latest = stats.latest.filter { it.id !in gone }) // dashboard
+        val top = screen // the screen showing now
+        val openId = when (top) { is Screen.OrderStatusScreen -> top.orderId; is Screen.OrderDetail -> top.orderId; is Screen.AdminOrder -> top.orderId; else -> null } // an order screen?
+        if (openId != null && openId in gone) { back(); say("That order was removed by an admin.") } // close it kindly
+        if (user?.isAdmin == true) refreshStatsQuietly() // numbers change too
+    } // end of ordersRemoved
 
     private fun menuChanged(m: MenuItem) { // a menu item changed on the server
         if (menu.any { it.id == m.id } || (guest != null && m.eventId == guest?.event?.id)) { // it's on my menu (guest)
@@ -336,12 +461,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
     fun pickAdminEvent(id: Int) { adminEventId = id; loadAdmin() } // choose an event chip
     fun filterOrders(s: OrderStatus?) { adminOrderFilter = s; loadAdmin(AdminTab.Orders) } // choose a filter
 
-    fun addEvent(name: String, venue: String, date: String, done: () -> Unit) = work { // "Save" on new event
-        val e = api.addEvent(name, venue, date) // create it
-        events = (events + e).sortedBy { it.date } // add it in date order
-        say("${e.name} added. Now add some guests!", error = false) // good news
-        done() // close the dialog
+    fun addEvent(name: String, venue: String, date: String, done: () -> Unit) { // "Save" on new event
+        if (date.isBlank()) { say("Pick the event's date from the calendar."); return } // v1.3: the date comes from the calendar
+        work { // talk to the server
+            val e = api.addEvent(name, venue, date) // create it (v1.3: the server copies the default menu onto it)
+            events = (events + e).sortedBy { it.date } // add it in date order
+            adminEventId = e.id // v1.3: so the Guests and Menu tabs open on the new event
+            say( // good news
+                if (e.menuCount > 0) "${e.name} added with the default menu (${e.menuCount} items). Switch off anything you don't have in Menu." // v1.3
+                else "${e.name} added. Now add some guests!", // the default menu was empty
+                error = false, // green
+            ) // end of say
+            done() // close the dialog
+        } // end of work
     } // end of addEvent
+
+    fun deleteEvent(e: Event) = work { // v1.3: remove an event and everything on it (after "are you sure?")
+        api.deleteEvent(e.id) // the server deletes its order lines, orders, guests and menu in one go
+        events = events.filter { it.id != e.id } // off the list
+        if (adminEventId == e.id) { adminEventId = events.firstOrNull()?.id; guests = emptyList(); adminMenu = emptyList() } // pick another event
+        say("${e.name} and everything on it has been deleted.", error = false) // confirm
+    } // end of deleteEvent
+
+    fun fillDefaultMenu() { // v1.3: "Add the default menu" on an event whose menu is empty
+        val eventId = adminEventId ?: run { say("Add an event first."); return } // need an event
+        work { // talk to the server
+            val r = api.fillDefaultMenu(eventId) // copy what's missing
+            adminMenu = api.adminMenu(eventId) // reload the menu
+            say(if (r.added > 0) "Added ${r.added} items. Switch off anything you don't have." else "This menu already has everything from the default menu.", error = false) // result
+        } // end of work
+    } // end of fillDefaultMenu
+
+    fun deleteGuest(g: Guest) = work { // v1.3: remove a guest and their orders (after "are you sure?")
+        api.deleteGuest(g.id) // the server deletes their orders too and signs their phone out
+        guests = guests.filter { it.id != g.id } // off the list
+        events = events.map { if (it.id == g.eventId) it.copy(guestCount = (it.guestCount - 1).coerceAtLeast(0)) else it } // fix the count
+        say("${g.name} has been removed. Their code won't work any more.", error = false) // confirm
+    } // end of deleteGuest
+
+    fun deleteOrder(o: Order) = work { // v1.3: remove one order (after "are you sure?")
+        api.deleteOrder(o.id) // gone from the database
+        ordersRemoved(listOf(o.id)) // and from every list on this phone (closes its screen too)
+        say("Order ${o.number} deleted.", error = false) // confirm
+    } // end of deleteOrder
+
+    fun openActivity() { go(Screen.AdminActivity); loadActivity() } // v1.3: open Activity and load it
+    fun loadActivity() = work { activity = api.activity() } // v1.3: most recently changed orders first
+    fun openAdminOrder(id: Int) { go(Screen.AdminOrder(id)) } // v1.3: one order in full
+    fun adminOrderById(id: Int): Order? = // v1.3: find an order in any admin list
+        activity.firstOrNull { it.id == id } ?: adminOrders.firstOrNull { it.id == id } ?: stats.latest.firstOrNull { it.id == id } ?: orderById(id) // first match
+
+    // v1.3: staff controls. The server checks every rule again; the app only hides buttons that would be refused.
+    fun suspendStaff(u: User) = work { replaceStaff(api.suspendStaff(u.id)); say("${u.firstName} is suspended and has been signed out.", error = false) } // pause
+    fun unsuspendStaff(u: User) = work { replaceStaff(api.unsuspendStaff(u.id)); say("${u.firstName} can sign in again.", error = false) } // bring back
+    fun downgradeStaff(u: User) = work { replaceStaff(api.downgradeStaff(u.id)); say("${u.firstName} is now regular staff.", error = false) } // admin -> staff
+    fun deleteStaff(u: User) = work { // remove for good
+        api.deleteStaff(u.id) // gone from the database (their name stays on orders they resolved)
+        staffList = staffList.filter { it.id != u.id } // off the list
+        say("${u.name}'s account has been deleted.", error = false) // confirm
+    } // end of deleteStaff
+    private fun replaceStaff(u: User) { staffList = staffList.map { if (it.id == u.id) u else it } } // put the updated person back in the list
+
+    /** v1.3: what the signed-in admin may do to this person (mirrors the server's rules, so we don't show buttons that would fail). */
+    fun canManage(u: User): Boolean { // true = show the buttons
+        val me = user ?: return false // not signed in
+        if (!me.isAdmin || u.isOwner || u.id == me.id) return false // only admins; never the main admin; never yourself
+        return !u.isAdmin || me.isOwner // admins can manage staff; only the main admin can manage other admins
+    } // end of canManage
 
     fun addGuest(name: String, table: String, seat: String, done: () -> Unit) { // "Save" on new guest
         val eventId = adminEventId ?: run { say("Add an event first."); return } // need an event
@@ -366,10 +552,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) { // start of the c
         adminMenu = adminMenu.map { if (it.id == m.id) m else it } // update the list
     } // end of toggleAvailable
 
-    fun addMenuItem(name: String, description: String, category: String, done: () -> Unit) { // "Save" on new item
+    fun addMenuItem(name: String, description: String, category: String, addToDefaults: Boolean, done: () -> Unit) { // "Save" on new item (v1.3: section + default-menu switch)
         val eventId = adminEventId ?: run { say("Add an event first."); return } // need an event
         work { // talk to the server
-            val m = api.addMenuItem(name, description, category, eventId) // create it
+            val m = api.addMenuItem(name, description, category, eventId, addToDefaults) // create it
             adminMenu = adminMenu + m // add to the list
             say("${m.name} is on the menu.", error = false) // good news
             done() // close the dialog

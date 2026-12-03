@@ -14,6 +14,7 @@ const mysql = require('mysql2/promise'); // MySQL driver
 const config = require('../src/config'); // settings (now pointing at the test database)
 const { createApp } = require('../src/app'); // our Express app
 const realtime = require('../src/realtime'); // Socket.IO
+const { migrate } = require('../src/migrate'); // v1.3: the setup script runs this after the SQL files, so tests do too
 
 const CODES = { ada: 'RVPB-XQMT', emeka: 'DSJE-8WM4' }; // demo invite codes from seed.sql
 const LOGINS = { // demo logins from seed.sql
@@ -27,6 +28,7 @@ async function resetDb() { // wipes the test database and loads fresh demo data
   const dir = path.join(__dirname, '..', '..', 'database'); // the /database folder
   await conn.query(fs.readFileSync(path.join(dir, 'schema.sql'), 'utf8')); // build tables
   await conn.query(fs.readFileSync(path.join(dir, 'seed.sql'), 'utf8')); // add demo data
+  await migrate(conn, { quiet: true }); // v1.3: same as "npm run db:setup": fills the default menu (and gives the menu-less demo event 3 a copy)
   await conn.end(); // close
 } // end of resetDb
 

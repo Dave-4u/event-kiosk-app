@@ -57,6 +57,21 @@ import androidx.compose.ui.text.input.VisualTransformation // how typed text is 
 import androidx.compose.ui.text.style.TextAlign // left/centre/right text
 import androidx.compose.ui.unit.dp // screen size unit
 import com.officialdev.eventkiosk.data.OrderStatus // the three order steps
+import androidx.compose.material.icons.filled.DateRange // v1.3: calendar icon inside the date box
+import androidx.compose.material3.AlertDialog // v1.3: the shared "are you sure?" box
+import androidx.compose.material3.DatePicker // v1.3: the real calendar
+import androidx.compose.material3.DatePickerDefaults // v1.3: its colours
+import androidx.compose.material3.DatePickerDialog // v1.3: the calendar in a pop-up
+import androidx.compose.material3.ExperimentalMaterial3Api // v1.3: the calendar is marked "experimental" in Material 3
+import androidx.compose.material3.TextButton // v1.3: OK / Cancel buttons
+import androidx.compose.material3.rememberDatePickerState // v1.3: remembers the picked day
+import androidx.compose.runtime.mutableStateOf // v1.3: is the calendar open?
+import androidx.compose.runtime.setValue // v1.3: write state with "by"
+import java.time.Instant // v1.3: turns the calendar's milliseconds into a date
+import java.time.LocalDate // v1.3: a plain calendar day like 2027-02-14
+import java.time.ZoneOffset // v1.3: the calendar works in UTC, so we read it in UTC (no day shifts)
+import java.time.format.DateTimeFormatter // v1.3: "Sun, 14 Feb 2027"
+import java.util.Locale // v1.3: English day and month names
 import com.officialdev.eventkiosk.ui.theme.Kiosk // our colours
 
 /** White rounded card with a warm thin border — the building block of every screen. */
@@ -382,3 +397,100 @@ fun AlcoholBadge() { // start of AlcoholBadge
         Modifier.padding(start = 8.dp).clip(RoundedCornerShape(50)).background(Kiosk.AmberSoft).padding(horizontal = 8.dp, vertical = 2.dp), // soft amber pill
     ) { Text("18+", style = MaterialTheme.typography.labelSmall, color = Kiosk.Amber) } // the label
 } // end of AlcoholBadge
+
+/** v1.3: helpers to move between the server's "2027-02-14" text and the calendar's milliseconds. Kept apart so tests can check them. */
+object DateText { // no state, just conversions
+    private val FRIENDLY = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH) // "Sun, 14 Feb 2027"
+    fun toMillis(iso: String): Long? = runCatching { LocalDate.parse(iso).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull() // "2027-02-14" -> UTC midnight, or null
+    fun fromMillis(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString() // calendar pick -> "2027-02-14"
+    fun friendly(iso: String): String = runCatching { LocalDate.parse(iso).format(FRIENDLY) }.getOrDefault(iso) // "2027-02-14" -> "Sun, 14 Feb 2027"
+} // end of DateText
+
+/**
+ * v1.3: a date box that opens a real calendar instead of making people type "2027-02-14".
+ * value / onChange use the server's yyyy-MM-dd text; the box shows a friendly date.
+ */
+@OptIn(ExperimentalMaterial3Api::class) // Material 3 still marks the date picker experimental
+@Composable // draws UI
+fun DateField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) { // start of DateField
+    var open by remember { mutableStateOf(false) } // is the calendar showing?
+    Box(modifier.fillMaxWidth()) { // the box plus a tap area on top
+        OutlinedTextField( // looks like our other boxes, but you can't type in it
+            value = if (value.isBlank()) "" else DateText.friendly(value), // "Sun, 14 Feb 2027", or empty
+            onValueChange = {}, // typing is off; the calendar sets it
+            readOnly = true, // no keyboard
+            label = { Text(label) }, // the label
+            placeholder = { Text("Tap to pick a day", color = Kiosk.Muted) }, // the hint
+            trailingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null, tint = Kiosk.Orange) }, // calendar icon
+            singleLine = true, // one line
+            shape = RoundedCornerShape(14.dp), // rounded like the others
+            colors = OutlinedTextFieldDefaults.colors( // our colours
+                focusedBorderColor = Kiosk.Orange, unfocusedBorderColor = Kiosk.Line, // borders
+                focusedLabelColor = Kiosk.Orange, cursorColor = Kiosk.Orange, // label + cursor
+                focusedContainerColor = Kiosk.Card, unfocusedContainerColor = Kiosk.Card, // white inside
+            ), // end of colours
+            modifier = Modifier.fillMaxWidth(), // full width
+        ) // end of OutlinedTextField
+        Box( // a see-through layer that catches the tap (a read-only box would swallow it)
+            Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)) // same size and shape as the box
+                .clickable(role = Role.Button) { open = true } // open the calendar
+                .semantics { contentDescription = "$label: pick a date" }, // a clear name for tests and screen readers
+        ) // end of tap layer
+    } // end of Box
+    if (open) { // the calendar pop-up
+        val state = rememberDatePickerState(initialSelectedDateMillis = DateText.toMillis(value)) // starts on the current value, if any
+        val colors = DatePickerDefaults.colors( // cream, orange and charcoal like the rest of the app
+            containerColor = Kiosk.Cream, // background
+            titleContentColor = Kiosk.Muted, headlineContentColor = Kiosk.Ink, // top texts
+            selectedDayContainerColor = Kiosk.Orange, selectedDayContentColor = Color.White, // the picked day
+            todayDateBorderColor = Kiosk.Orange, todayContentColor = Kiosk.Orange, // today
+            selectedYearContainerColor = Kiosk.Orange, selectedYearContentColor = Color.White, // the picked year
+        ) // end of colours
+        DatePickerDialog( // the pop-up around the calendar
+            onDismissRequest = { open = false }, // tap outside: close, keep the old date
+            confirmButton = { // OK
+                TextButton(onClick = { state.selectedDateMillis?.let { onChange(DateText.fromMillis(it)) }; open = false }) { // save the picked day
+                    Text("OK", color = Kiosk.Orange, fontWeight = FontWeight.SemiBold) // label
+                } // end of TextButton
+            }, // end of confirm
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel", color = Kiosk.Muted) } }, // Cancel
+            colors = colors, // our colours
+        ) { DatePicker(state = state, colors = colors) } // the month grid (you can also switch to typing with the pencil)
+    } // end of if
+} // end of DateField
+
+/** v1.3: the shared "are you sure?" box for deletes, suspensions and role changes. */
+@Composable // draws UI
+fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, danger: Boolean = true) { // start of ConfirmDialog
+    AlertDialog( // the pop-up
+        onDismissRequest = onDismiss, // tap outside = no
+        containerColor = Kiosk.Cream, // cream background
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) }, // the question
+        text = { Text(body, color = Kiosk.Muted) }, // what will happen, in plain words
+        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirm, color = if (danger) Kiosk.Red else Kiosk.Orange, fontWeight = FontWeight.SemiBold) } }, // yes
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep it", color = Kiosk.Muted) } }, // no
+    ) // end of AlertDialog
+} // end of ConfirmDialog
+
+/** v1.3: small chip that shows a complaint is waiting (red) or was sorted (green). */
+@Composable // draws UI
+fun ComplaintPill(open: Boolean, modifier: Modifier = Modifier) { // start of ComplaintPill
+    Text( // the chip
+        if (open) "Complaint" else "Sorted", // which word
+        modifier.clip(RoundedCornerShape(50)).background(if (open) Kiosk.RedSoft else Kiosk.GreenSoft).padding(horizontal = 10.dp, vertical = 4.dp), // pill shape
+        color = if (open) Kiosk.Red else Kiosk.Green, // text colour
+        style = MaterialTheme.typography.labelSmall, // small text
+    ) // end of Text
+} // end of ComplaintPill
+
+/** v1.3: a small text link used for row actions like "Remove" or "Suspend". */
+@Composable // draws UI
+fun RowAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) { // start of RowAction
+    Text( // the link
+        text, // e.g. "Remove"
+        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, // small and firm
+        color = if (danger) Kiosk.Red else Kiosk.Orange, // red for destructive, orange otherwise
+        modifier = modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp, vertical = 4.dp), // easy to tap
+    ) // end of Text
+} // end of RowAction
+

@@ -132,6 +132,8 @@ What you get:
   small chops, moi moi, dodo, chin chin and more) and 56 drinks (zobo, kunu, tiger nut, chapman, juices, smoothies,
   soft drinks, malt, water, beers, palm wine, wines, champagne, spirits, cream liqueur and cocktails).
 - **28 drinks are alcoholic.** Their description starts with "Alcoholic (18+)." and the app shows an amber **18+** badge.
+- Since 1.3 the menu is in five sections on one page: **Food** (35), **Protein** (13), **Small chops & snacks** (18, desserts
+  included), **Soft drinks** (28) and **Alcoholic drinks** (28).
 
 Safe to use:
 - Run it as many times as you like. Anything that's already there (same name) is skipped. Nothing is deleted or changed.
@@ -177,7 +179,7 @@ When the guest opens the link:
 The message also includes an `eventkiosk://invite?code=...` link. If they already have the app, that one opens it
 directly — handy because a free ngrok link may first show a "Visit Site" warning in the browser.
 
-A guest who is already signed in can tap **Share my invite card** on **Your Seat** to send or save the same card.
+Only admins share invites. (Since 1.3 the guest's own screen no longer has a share card.)
 
 **Why the link uses the invite code (not a second token):** the code is already a secret (hundreds of billions of
 possibilities) and is already printed on the card. The link is the digital version of that card. When you tap
@@ -208,6 +210,47 @@ need this new app; the v1.1.0 APK doesn't have them. You don't need a new databa
 To turn on Android App Links (so `https://your-server/invite/...` opens the app without a chooser), you need a
 stable https domain, the APK's signing-certificate fingerprint in `ANDROID_CERT_SHA256`, and a rebuilt app.
 Until then, the `eventkiosk://` link and the orange button still work.
+
+## What's new in 1.3, and updating your PC
+
+1.3 fixes the things you found testing on your phone:
+
+- **You stay signed in.** Guests, staff and admins stay signed in after leaving the app, or even if the phone kills it,
+  until they tap **Sign out**. Each time the app opens it checks with the server and gets a fresh 30-day sign-in.
+  If the server says no (suspended, deleted, new invite code), the app signs out and says why. No Wi-Fi doesn't sign you out.
+- **The menu has five sections** on one page: Food, Protein, Small chops & snacks, Soft drinks and Alcoholic drinks,
+  with chips at the top to jump to each one.
+- **Every new event starts with the default menu** (the 122-item Nigerian menu, all switched on). Switch off what you
+  don't have in the **Menu** tab, and guests only see what's on. When you add a dish, you can also put it on the default
+  menu for future events. An event with an empty menu has an **Add the default menu** button.
+- **Real calendar** for the event date.
+- **Admin controls**, saved to the database straight away: suspend, bring back or delete a staff account; delete an order,
+  a guest or an event; and (main admin only) make an admin regular staff. Admins can't touch the main admin or
+  themselves, only the main admin can act on another admin, and the last admin can never be removed.
+  Deleting an event removes its guests, orders and menu. Deleting a guest removes their orders. Deleting a staff account
+  keeps their orders, and Activity still shows their name.
+- **Resolved orders stay on the guest's page.** The guest can say what went wrong, the staff member who resolved it sees
+  the complaint at the top of Live orders, fixes it and taps **I've sorted it**. The guest sees that live.
+- **Activity** (Dashboard → **See all**) shows who took and who resolved each order. Orders resolved before 1.3 say "Not recorded".
+- The guest's seat page no longer has the "Your seat" heading or the share card.
+
+**On your PC, once:**
+
+```
+cd C:\Users\USER\StudioProjects\event-kiosk-app
+git pull
+cd backend
+npm install
+npm run db:migrate
+```
+
+`db:migrate` keeps all your data. It adds the new order columns, splits your menus into the five sections, saves the
+default menu, and gives any event with an empty menu (like one you made yourself) the default menu. Running it again
+just says `Database is already up to date`.
+
+Then open `backend\.env` in Notepad. If it has `JWT_EXPIRES_IN=8h`, change it to `JWT_EXPIRES_IN=30d` (or delete the line).
+Stop the server (Ctrl+C) and start it again with `npm start`. Then build and install the new app (version 1.3.0) from
+Android Studio. Everyone signs in one more time, and after that they stay signed in.
 
 ## Updating your PC from version 1.0
 
@@ -393,16 +436,27 @@ The server checks the sign-in token before it lets anyone connect.
 - When an admin switches a menu item off (say the water runs out), `menu:changed` greys it out on guests' menus.
 - When someone signs up, `account:new` goes **only to the main admin** (their own private "owner" room), so the request
   appears on their phone right away. Other admins and staff never get it.
+- Since 1.3: a guest's complaint reaches staff as `order:updated`, and the "sorted" reply goes back to the guest the same way.
+  Deleted orders disappear with `orders:removed`. When an admin suspends, deletes or downgrades someone, or gives a guest a
+  new code, the server sends `session:ended` (or `session:changed` for a downgrade) to that person's phone and closes
+  their connection, so the change takes effect at once.
 
 If the connection drops (bad Wi-Fi), the app reconnects on its own and reloads, so nothing is missed.
 The little green dot that says "Live" tells you it's connected.
 
 ## Tests (what was actually run)
 
-All of these were run on a Linux build machine on 1 Dec 2026, against a real database and a real running server:
+All of these were run on a Linux build machine on 1 Dec 2026 (and again for 1.3 on 3 Dec 2026), against a real database and a real running server:
 
 | What | Command | Result |
 |---|---|---|
+| **1.3** server API tests | `cd backend && npm test` | **91 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (11 new 1.3 tests, plus a 1.2 → 1.3 migration test) |
+| **1.3** `db:migrate` on a real 1.2 database | the 1.2 code's `db:setup` + `db:add:nigerian`, an event with an empty menu, then the new `npm run db:migrate` twice (MariaDB and MySQL 8.0.46) | ✅ 739 items split into the five sections, empty event got 122 items, second run "already up to date" |
+| **1.3** package audit | `npm audit` | **0 vulnerabilities** (after pinning `ws` to 8.23.1, see Errors #45) |
+| **1.3** app unit + UI tests | `./gradlew testDebugUnitTest` | **40 passed, 0 failed** (includes staying signed in after a restart, sign-out, tampered saves, and the five menu sections) |
+| **1.3** app lint | `./gradlew lintDebug` | **No issues found** |
+| **1.3** app + real server, end to end | `scripts/e2e-android.sh` | **9 passed, 0 failed** (adds: complain and get it sorted live, resolved order stays, Activity shows the resolver, new event gets the default menu and can be deleted, sign-in survives the app being killed) |
+| **1.3** build the APK | `./gradlew assembleDebug` | ✅ version 1.3.0 (versionCode 4), about 11.5 MB |
 | Server API tests | `cd backend && npm test` | **79 passed, 0 failed** on MariaDB 11.8 **and** on MySQL 8.0.46 (9 invite page, 2 Nigerian menu, 19 API, 10 clean-setup, 4 database-settings, 4 live-update, 14 security, 10 sign-up/approval, 4 sign-up limits & proxy, 3 migration) |
 | Package security audit | `npm audit` | **0 vulnerabilities** |
 | App unit + UI tests | `./gradlew testDebugUnitTest` | **30 passed, 0 failed** (includes invite-link parsing, auto sign-in to Your Seat, and a rendered invite card) |
@@ -432,6 +486,9 @@ and the guest's screen changes to "On its way to you" and then "Enjoy your meal!
 - The big menu screens were tested with Robolectric only, not on a real phone.
 - Share invite, the invite card, and opening a link to auto sign-in were tested with Robolectric and a real local server, not on a real phone or through WhatsApp.
 - The ngrok "Visit Site" interstitial and Android App Links (assetlinks + a real signing certificate) were not tested end-to-end on a phone.
+- 1.3 was tested with Robolectric and a real local server, not on your Infinix. The Android Keystore lock can't run in
+  Robolectric, so the "stay signed in" tests use a stand-in lock. Please check on the phone: sign in, swipe the app away, open it again.
+- The calendar date picker was only checked by building it and by the date-conversion test. Tap through it once on the phone.
 - `APK_DOWNLOAD_URL` was tested as empty (the "ask your host" note). A real public APK link wasn't set, because the GitHub release is private.
 
 ## About the comments
