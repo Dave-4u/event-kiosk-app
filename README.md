@@ -67,7 +67,7 @@ There's a ready-made APK on the [Releases page](../../releases) too.
 
 The app needs to know where the server is. Tap **Server settings** at the bottom of the first screen.
 
-- **Android emulator on the same computer:** use `http://10.0.2.2:4000`. This is the default.
+- **Android emulator on the same computer:** use `http://10.0.2.2:4000`. (Since v1.3.2 the built-in default is Dave's ngrok link, so type this in Server settings if you use the emulator.)
   (`10.0.2.2` is how the emulator says "the computer I'm running on".)
 - **A real phone:** put the phone and the computer on the **same Wi-Fi**. Find the computer's address
   (Windows: `ipconfig`, Mac/Linux: `ip addr` or System Settings → Wi-Fi). It looks like `192.168.1.23`.
@@ -210,6 +210,19 @@ need this new app; the v1.1.0 APK doesn't have them. You don't need a new databa
 To turn on Android App Links (so `https://your-server/invite/...` opens the app without a chooser), you need a
 stable https domain, the APK's signing-certificate fingerprint in `ANDROID_CERT_SHA256`, and a rebuilt app.
 Until then, the `eventkiosk://` link and the orange button still work.
+
+## Version 1.3.2 (default server address)
+
+- **The app's built-in default server address is now always `https://waneta-baddish-bebe.ngrok-free.dev`.**
+  It's set in `android/gradle.properties` (`kioskServerUrl`), and the build uses the same address if that line is empty.
+- **Phones that saved the old default are moved over.** If a phone saved `http://10.0.2.2:4000` (the Android emulator
+  address, with or without a "/" at the end), the app replaces it with the ngrok link the next time it starts and saves
+  the ngrok link. If you typed a different address on purpose, like a Wi-Fi address, the app keeps it.
+  To go back to the ngrok link, open **Server settings** and tap **Use the built-in address (https://waneta-baddish-bebe.ngrok-free.dev)**.
+- The first screen shows "Server settings · App 1.3.2".
+
+On your PC: `git pull`, then build and install the new app (1.3.2). The server didn't change, so no `npm install`,
+no `db:migrate` and no restart are needed.
 
 ## Version 1.3.1 (fixes from the second phone test)
 
@@ -361,7 +374,7 @@ Logins, invite codes and sign-ups all have their own limits, and passwords are o
 
 An APK is the install file for Android. You send it to your client (WhatsApp, Google Drive, email) and they tap it to install.
 
-**First, choose which server the app opens with.** Open `android\gradle.properties` and change the last line to your link, for example:
+**The server the app opens with.** Since v1.3.2 the last line of `android\gradle.properties` is Dave's ngrok link, `kioskServerUrl=https://waneta-baddish-bebe.ngrok-free.dev`. Keep it as it is unless the link changes; if it does, change the last line, for example:
 
 ```
 kioskServerUrl=https://kiosk.yourdomain.com

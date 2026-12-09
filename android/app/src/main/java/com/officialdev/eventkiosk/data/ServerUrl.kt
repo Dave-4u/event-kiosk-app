@@ -11,6 +11,22 @@ object ServerUrl { // a single shared helper
         return s // looks fine
     } // end of normalize
 
+    const val OLD_EMULATOR_DEFAULT = "http://10.0.2.2:4000" // v1.3.2: the built-in default that older APKs (up to 1.3.1) used
+
+    /**
+     * v1.3.2: picks the address to use when the app starts.
+     * Nothing saved -> the built-in address. The old emulator default saved -> the built-in address (Dave's ngrok link).
+     * Anything else someone saved on purpose (e.g. a Wi-Fi address) -> keep it exactly as saved.
+     */
+    fun startupServer(saved: String?, builtIn: String): String { // the address the app should start with
+        if (saved == null || saved.isBlank()) return builtIn // nothing saved yet: use the built-in address
+        if (isOldEmulatorDefault(saved)) return builtIn // the old emulator default (with or without a final "/"): move to the built-in address
+        return saved // a different address was saved on purpose: keep it exactly as it was saved
+    } // end of startupServer
+
+    fun isOldEmulatorDefault(saved: String?): Boolean = // true if this saved address is the old emulator default
+        saved?.trim()?.trimEnd('/') == OLD_EMULATOR_DEFAULT // ignore spaces around it and a final "/"
+
     private fun guessScheme(s: String): String { // picks http or https for an address typed without one
         val hostAndPort = s.substringBefore("/") // e.g. "192.168.0.5:4000" or "abc.trycloudflare.com"
         val host = hostAndPort.substringBefore(":") // just the name or IP

@@ -13,11 +13,11 @@ android { // Android settings
         applicationId = "com.officialdev.eventkiosk" // the app's unique id on a phone
         minSdk = 26 // works on Android 8.0 and newer
         targetSdk = 35 // tested for Android 15 behaviour
-        versionCode = 5 // v1.3.1: bumped so phones accept the update over 1.3.0
-        versionName = "1.3.1" // v1.3.1: sign-in survives a Keystore failure or ngrok noise; complaint banner updates live
+        versionCode = 6 // v1.3.2: bumped so phones accept the update over 1.3.1
+        versionName = "1.3.2" // v1.3.2: the built-in default server address is always Dave's ngrok link
         // Default server address, set in android/gradle.properties as kioskServerUrl (e.g. your Cloudflare tunnel link).
         // People can still change it in the app (tap "Server settings" on the first screen).
-        val serverUrl = (project.findProperty("kioskServerUrl") as String?)?.trim()?.trimEnd('/')?.ifEmpty { null } ?: "http://10.0.2.2:4000" // the property, or the emulator address
+        val serverUrl = (project.findProperty("kioskServerUrl") as String?)?.trim()?.trimEnd('/')?.ifEmpty { null } ?: "https://waneta-baddish-bebe.ngrok-free.dev" // v1.3.2: the property, or Dave's ngrok link (never the emulator address)
         require(serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) { "kioskServerUrl must start with http:// or https:// (got $serverUrl)" } // catch typos at build time
         require(!serverUrl.contains('"') && !serverUrl.contains('\\')) { "kioskServerUrl must not contain quotes or backslashes" } // keep the generated code valid
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$serverUrl\"") // put that address into the code

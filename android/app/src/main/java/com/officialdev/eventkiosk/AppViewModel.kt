@@ -62,7 +62,16 @@ class AppViewModel @JvmOverloads constructor( // start of the class (@JvmOverloa
 
     private val prefs = app.getSharedPreferences("kiosk", Context.MODE_PRIVATE) // small private settings file (only the server address)
 
-    var serverUrl by mutableStateOf(prefs.getString("server", null) ?: BuildConfig.DEFAULT_SERVER_URL) // saved address, or the default
+    private val savedServer = prefs.getString("server", null) // v1.3.2: what this phone saved before, if anything
+    private val startServer = ServerUrl.startupServer(savedServer, BuildConfig.DEFAULT_SERVER_URL) // v1.3.2: saved address, unless it's the old emulator default; then the built-in ngrok address
+
+    init { // v1.3.2: runs before the class's other init, so it's ready before anything talks to the server
+        if (ServerUrl.isOldEmulatorDefault(savedServer) && savedServer != startServer) { // the phone had saved the old emulator default
+            prefs.edit().putString("server", startServer).apply() // remember the built-in ngrok address instead
+        } // end of old-default check
+    } // end of init (server address)
+
+    var serverUrl by mutableStateOf(startServer) // the address we start with (see startServer above)
         private set // only this class may change it
     private val api = Api(serverUrl) // the server client
     private val live = LiveUpdates() // the live connection
